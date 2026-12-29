@@ -22,7 +22,7 @@ import { useHistory } from "./history.ts";
 import type { Layout } from "./layout.ts";
 import { initial, themes, withTheme } from "./post.ts";
 import type { Post } from "./post.ts";
-import { draw } from "./render.ts";
+import { contrastNotice, draw } from "./render.ts";
 import {
   loadDraft,
   loadTemplates,
@@ -45,7 +45,12 @@ function png(c: HTMLCanvasElement) {
   );
 }
 const sample = [
-  { title: initial.title, body: initial.body, closing: initial.closing },
+  {
+    title: initial.title,
+    intro: initial.intro,
+    body: initial.body,
+    closing: initial.closing,
+  },
   {
     title: "Small expenses add up.",
     body: "$5 a day is *$1,825* a year.\n\n$10 a day is *$3,650* a year.",
@@ -108,11 +113,12 @@ function App() {
   const warning = !layout
     ? ""
     : cutOff
-      ? "Content is taller than the canvas and would be cut off. Shorten the text, reduce sizes or spacing" +
+      ? `Content is too ${layout.sides.x ? "wide" : "tall"} for the canvas and would be cut off. Shorten the text, reduce sizes or ${layout.sides.x ? "increase horizontal padding" : "spacing"}` +
         (p.smartFit ? "." : ", or turn on Smart-fit.")
       : layout.overflow === "padding"
-        ? "Content runs into the vertical padding."
+        ? `Content runs into the ${layout.sides.y ? "vertical" : "horizontal"} padding.`
         : "";
+  const contrastWarning = layout ? contrastNotice(p, layout) : "";
   function format(symbol: string) {
     const t = area.current!,
       a = t.selectionStart,
@@ -150,7 +156,7 @@ function App() {
           !v ||
           typeof v.body !== "string" ||
           !v.body.trim() ||
-          ["title", "closing", "handle"].some(
+          ["title", "intro", "closing", "handle"].some(
             (k) => k in v && typeof v[k] !== "string",
           ) ||
           JSON.stringify(v).length > 6000
@@ -159,6 +165,7 @@ function App() {
         const post = {
           ...p,
           title: v.title ?? "",
+          intro: v.intro ?? "",
           body: v.body,
           closing: v.closing ?? "",
           handle: v.handle ?? p.handle,
@@ -179,7 +186,7 @@ function App() {
       wait(false);
     }
   }
-  const field = (name: "title" | "closing" | "handle", label: string) => (
+  const field = (name: "title" | "intro" | "closing" | "handle", label: string) => (
     <label>
       {label}
       <input
@@ -210,7 +217,7 @@ function App() {
         </button>
         <button
           className="primary"
-          disabled={!layout || cutOff || !(p.title + p.body + p.closing).trim()}
+          disabled={!layout || cutOff || !(p.title + p.intro + p.body + p.closing).trim()}
           onClick={async () => {
             try {
               save(await png(cv.current!), "NiGute-post.png");
@@ -248,7 +255,7 @@ function App() {
               title="New post"
               onClick={() => {
                 if (confirm("Clear text and keep the design?"))
-                  edit({ title: "", body: "", closing: "" });
+                  edit({ title: "", intro: "", body: "", closing: "" });
               }}
             >
               <Plus />
@@ -268,6 +275,7 @@ function App() {
           {!style ? (
             <>
               {field("title", "Headline")}
+              {field("intro", "Introduction (optional)")}
               <section className="tools">
                 <label htmlFor="body">Body</label>
                 <button title="Toggle emphasis" onClick={() => format("*")}>
@@ -347,6 +355,7 @@ function App() {
                   (layout.fitted
                     ? " · Smart-fit: headline " +
                       layout.sizes.title +
+                      (p.intro.trim() ? ", intro " + layout.sizes.intro : "") +
                       ", body " +
                       layout.sizes.body +
                       ", closing " +
@@ -355,9 +364,9 @@ function App() {
                     : "")
                 : "Loading fonts…"}
             </small>
-            {(warning || notice) && (
+            {(warning || contrastWarning || notice) && (
               <p className="warning" role="alert">
-                {[warning, notice].filter(Boolean).join(" ")}
+                {[warning, contrastWarning, notice].filter(Boolean).join(" ")}
               </p>
             )}
           </div>
@@ -392,7 +401,7 @@ function App() {
         </section>
         <p>
           Use your current style and format for up to 50 posts. Each JSON entry
-          needs a body. Title, closing and handle are optional.
+          needs a body. Title, intro, closing and handle are optional.
         </p>
         <button
           onClick={() =>

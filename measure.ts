@@ -10,6 +10,11 @@ export type Fragment = {
   em: boolean;
   mark: boolean;
 };
+// Keeps emoji and combining accents whole.
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+export const graphemes = (text: string) =>
+  [...segmenter.segment(text)].map((s) => s.segment);
+
 /** A word (or a run of spaces) that must stay on one line. */
 export type Token = { space: boolean; width: number; parts: Fragment[] };
 
@@ -20,7 +25,7 @@ export function measure(
   spacing: number,
 ) {
   c.font = font;
-  return c.measureText(text).width + spacing * [...text].length;
+  return c.measureText(text).width + spacing * graphemes(text).length;
 }
 /** Ascent and descent of the font itself, so lines sit on an even rhythm. */
 export function verticalMetrics(c: Measurer, font: string, size: number) {
@@ -31,6 +36,14 @@ export function verticalMetrics(c: Measurer, font: string, size: number) {
     descent: m.fontBoundingBoxDescent ?? size * 0.25,
   };
 }
+/** Breaks a word too long for any line into pieces that can wrap anywhere. */
+const splitToken = (c: Measurer, token: Token): Token[] =>
+  token.parts.flatMap((part) =>
+    graphemes(part.text).map((text) => {
+      const width = measure(c, text, part.font, part.spacing);
+      return { space: false, width, parts: [{ ...part, text, width }] };
+    }),
+  );
 /** Splits one source line into words, applying *emphasis* and ==highlight==. */
 export function tokenize(
   c: Measurer,
@@ -43,7 +56,7 @@ export function tokenize(
     plain = fontSpec(style, size),
     strong = fontSpec(emphasized(style), size);
   let mode = "";
-  const add = (text: string, fresh: boolean) => {
+  const add = (text: string) => {
     const space = !text.trim(),
       em = mode === "*",
       font = em ? strong : plain,
@@ -58,7 +71,7 @@ export function tokenize(
     };
     const last = tokens.at(-1);
     // Text touching the previous word, such as the comma in "*stop*,".
-    if (!fresh && last && last.space === space) {
+    if (last && last.space === space) {
       last.parts.push(part);
       last.width += width;
     } else tokens.push({ space, width, parts: [part] });
@@ -68,11 +81,11 @@ export function tokenize(
       mode = mode === run ? "" : run;
       continue;
     }
-    for (const text of run.split(/( +)/).filter(Boolean)) {
-      if (measure(c, text, plain, style.letterSpacing) > maxWidth)
-        for (const ch of text) add(ch, true);
-      else add(text, false);
-    }
+    for (const text of run.split(/( +)/).filter(Boolean)) add(text);
   }
-  return tokens;
+  // Judge whole words as they will be drawn: bold parts are wider, and a word
+  // can be too long only once its differently formatted parts are joined.
+  return tokens.flatMap((t) =>
+    t.space || t.width <= maxWidth ? [t] : splitToken(c, t),
+  );
 }

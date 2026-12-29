@@ -1,6 +1,6 @@
 import { tokenize, verticalMetrics } from "./measure.ts";
 import type { Fragment, Measurer, Token } from "./measure.ts";
-import { sectionKeys, WIDTH } from "./post.ts";
+import { linkedKeys, sectionKeys, WIDTH } from "./post.ts";
 import type { Post, SectionKey } from "./post.ts";
 
 export type PlacedFragment = Fragment & { x: number };
@@ -20,6 +20,8 @@ export type Layout = {
   fitted: boolean;
   /** "padding" still exports; "canvas" means text would be cut off. */
   overflow: "none" | "padding" | "canvas";
+  /** Which edges the overflow is at. */
+  sides: { x: boolean; y: boolean };
 };
 type Scales = Record<SectionKey, number>;
 
@@ -66,8 +68,33 @@ export function avoidOrphan(lines: Token[][], maxWidth: number): Token[][] {
   return [...lines.slice(0, -2), trimEnd(before.slice(0, at)), joined];
 }
 
+/** The area a line really inks, which can pass its measured box. */
+function inkBox(c: Measurer, line: Line) {
+  const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+  for (const part of line.parts) {
+    c.font = part.font;
+    const m = c.measureText(part.text);
+    // Letter spacing is added between glyphs, so it moves the right edge.
+    const spread = part.width - m.width - part.spacing;
+    box.left = Math.min(box.left, part.x - (m.actualBoundingBoxLeft ?? 0));
+    box.right = Math.max(
+      box.right,
+      part.x + (m.actualBoundingBoxRight ?? m.width) + spread,
+    );
+    box.top = Math.min(
+      box.top,
+      line.baseline - (m.actualBoundingBoxAscent ?? line.size * 0.75),
+    );
+    box.bottom = Math.max(
+      box.bottom,
+      line.baseline + (m.actualBoundingBoxDescent ?? line.size * 0.25),
+    );
+  }
+  return box;
+}
 const same = (n: number): Scales => ({
   title: n,
+  intro: n,
   body: n,
   closing: n,
   handle: n,
@@ -130,8 +157,23 @@ export function layoutPost(c: Measurer, post: Post): Layout {
       }
       y += style.after * spaceScale;
     }
-    const top = (post.height - y) / 2;
-    for (const line of lines) line.baseline += top;
+    // The offset stops at the vertical padding, so it never causes overflow.
+    const slack = Math.max(0, (post.height - y) / 2 - post.padY),
+      offset = Math.min(slack, Math.max(-slack, post.offsetY)),
+      top = (post.height - y) / 2 + offset;
+    const clipped = { x: false, y: false },
+      crowded = {
+        x: lines.some((l) => l.width > maxWidth + 0.5),
+        y: y > post.height - post.padY * 2 + 0.5,
+      };
+    for (const line of lines) {
+      line.baseline += top;
+      const ink = inkBox(c, line);
+      // Under a pixel is only the soft edge of a letter.
+      if (ink.left < -1 || ink.right > WIDTH + 1) clipped.x = true;
+      if (ink.top < -1 || ink.bottom > post.height + 1) clipped.y = true;
+    }
+    const cut = clipped.x || clipped.y;
     const sizes = same(0);
     for (const key of sectionKeys)
       sizes[key] = px(post.styles[key].size * scales[key]);
@@ -140,12 +182,12 @@ export function layoutPost(c: Measurer, post: Post): Layout {
       height: y,
       sizes,
       fitted: sectionKeys.some((k) => post[k].trim() && scales[k] < 1),
-      overflow:
-        y > post.height
-          ? "canvas"
-          : y > post.height - post.padY * 2 + 0.5
-            ? "padding"
-            : "none",
+      overflow: cut
+        ? "canvas"
+        : crowded.x || crowded.y
+          ? "padding"
+          : "none",
+      sides: cut ? clipped : crowded,
     };
   }
 
@@ -163,7 +205,7 @@ export function layoutPost(c: Measurer, post: Post): Layout {
   function tidyScales() {
     const scales = same(1);
     const groups: SectionKey[][] = post.linkSizes
-      ? [["title", "body", "closing"], ["handle"]]
+      ? [linkedKeys, ["handle"]]
       : sectionKeys.map((k) => [k]);
     for (const keys of groups) {
       let best = untidy(keys, 1);

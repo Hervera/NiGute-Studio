@@ -102,8 +102,15 @@ assert.equal(await difference(page, shown, await preview(page)), 0);
 
 // Batch output matches the preview too.
 const post = await draft(page);
+// These use pages of their own, so they run while the main flow continues.
+const separate = Promise.all([
+  checkDuplicate(),
+  checkLongWords(),
+  checkContrast(),
+  checkOldDraft(),
+]);
 const items = [
-  { title: post.title, body: post.body, closing: post.closing },
+  { title: post.title, intro: post.intro, body: post.body, closing: post.closing },
   { body: "Only a body" },
 ];
 await page.click("header button:has-text('Batch')");
@@ -189,14 +196,14 @@ assert.equal(now.height, 1080);
 // Smart-fit and overflow in real type.
 await page.selectOption("[aria-label=Format]", "1350");
 await tab(page, "Content");
-await page.fill("#body", "What should I finally start doing now?");
+await page.fill("#body", "What should I finally start doing it?");
 assert.match(await info(page), /Smart-fit/);
 await tab(page, "Style");
 await page.getByLabel("Smart-fit text").uncheck();
 assert.equal(await info(page), "1080 × 1350 px");
 await tab(page, "Content");
 await page.fill("#body", "Line\n".repeat(20));
-assert.match(await page.textContent(".warning"), /cut off/);
+assert.match(await page.textContent(".warning"), /too tall.*cut off/);
 assert(await page.locator("button:has-text('Export PNG')").isDisabled());
 
 // Existing formatting buttons.
@@ -221,6 +228,86 @@ assert.deepEqual(
   v1,
 );
 
+async function checkDuplicate() {
+  const page = await open();
+  await tab(page, "Style");
+  await group(page, "Templates").locator("summary").click();
+  await group(page, "Paper").locator("summary").click();
+  const templates = group(page, "Templates").locator("select");
+  // Change the style without saving it, then duplicate, leave and come back.
+  await page.getByLabel("Background colour HEX").fill("#E0F0FF");
+  const edited = await preview(page);
+  await page.click("button:has-text('Duplicate')");
+  const copy = await templates.inputValue();
+  assert.match(copy, /^custom-/);
+  await templates.selectOption("midnight");
+  assert.notEqual(await preview(page), edited);
+  await templates.selectOption(copy);
+  assert.equal((await draft(page)).background, "#E0F0FF");
+  assert.equal(await difference(page, edited, await preview(page)), 0);
+  // The template it came from is unchanged.
+  await templates.selectOption("paper");
+  assert.equal((await draft(page)).background, "#FCF3E6");
+}
+async function checkLongWords() {
+  const page = await open();
+  for (const text of [
+    "https://example.com/" + "a-long-path/".repeat(9),
+    "*" + "Emphasised".repeat(9) + "*",
+    "#" + "Hashtag".repeat(5) + "*" + "Bold".repeat(5) + "*==" + "mark".repeat(6) + "==",
+  ]) {
+    await page.fill("#body", text);
+    assert.equal(await page.locator(".warning").count(), 0);
+    // No dark ink in the right-hand padding.
+    const stray = await page.evaluate(() => {
+      const c = document.querySelector("canvas").getContext("2d");
+      const d = c.getImageData(1000, 0, 80, 1350).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] < 110 && d[i + 1] < 135) n++;
+      return n;
+    });
+    assert.equal(stray, 0);
+  }
+  // Text that would be cut off can be exported neither alone nor in a batch.
+  await page.fill("#body", "word\n".repeat(60));
+  assert(await page.locator("button:has-text('Export PNG')").isDisabled());
+  await page.click("header button:has-text('Batch')");
+  await page.setInputFiles("input[type=file]", {
+    name: "posts.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify([{ body: "word\n".repeat(60) }])),
+  });
+  await page.waitForSelector("dialog >> text=Shorten post 1");
+}
+async function checkContrast() {
+  const page = await open();
+  await page.click('footer button:has-text("Lagoon")');
+  assert.equal(await page.locator(".warning").count(), 0);
+  await tab(page, "Style");
+  await group(page, "Highlighter").locator("summary").click();
+  await page.getByLabel("Opacity (%)", { exact: true }).fill("15");
+  assert.match(await page.textContent(".warning"), /hard to read/);
+  assert(await page.locator("button:has-text('Export PNG')").isEnabled());
+}
+async function checkOldDraft() {
+  // A version 2 draft from before introductions keeps its text and its look.
+  const styles = structuredClone(post.styles);
+  delete styles.intro;
+  Object.assign(styles.body, { size: 58, weight: 400, letterSpacing: 0 });
+  const old = { ...post, styles, body: post.intro + "\n\n" + post.body };
+  old.background = "#FAF4E9";
+  delete old.intro;
+  delete old.offsetY;
+  const page = await open({ "nigute-studio-v2": old });
+  const now = await draft(page);
+  assert.equal(now.intro, "");
+  assert.equal(now.body, old.body);
+  assert.equal(now.offsetY, 0);
+  assert.equal(now.background, "#FAF4E9");
+  assert.deepEqual(now.styles.body, styles.body);
+}
+await separate;
+
 assert.deepEqual(errors, []);
 await browser.close();
-console.log("Passed browser tests: fonts, export, batch, controls, templates, smart-fit, overflow, migration");
+console.log("Passed browser tests: fonts, export, batch, controls, templates, smart-fit, overflow, long words, contrast, migration");

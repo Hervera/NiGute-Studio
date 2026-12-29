@@ -1,5 +1,5 @@
 // The post model: what is saved, what templates contain and how links behave.
-export type SectionKey = "title" | "body" | "closing" | "handle";
+export type SectionKey = "title" | "intro" | "body" | "closing" | "handle";
 export type Align = "left" | "center" | "right";
 export type SectionStyle = {
   font: string;
@@ -33,6 +33,8 @@ export type Design = {
   texture: { on: boolean; intensity: number };
   padX: number;
   padY: number;
+  /** Moves the centred content; positive is down. */
+  offsetY: number;
   paragraphGap: number;
   linkFonts: boolean;
   linkSizes: boolean;
@@ -40,6 +42,8 @@ export type Design = {
 };
 export type Post = Design & {
   title: string;
+  /** Optional; drawn between the headline and the body. */
+  intro: string;
   body: string;
   closing: string;
   handle: string;
@@ -51,8 +55,14 @@ export type Template = { id: string; name: string; design: Design };
 
 export const WIDTH = 1080;
 export const HEIGHTS = [1350, 1080, 1920];
-export const sectionKeys: SectionKey[] = ["title", "body", "closing", "handle"];
-export const linkedKeys: SectionKey[] = ["title", "body", "closing"];
+export const sectionKeys: SectionKey[] = [
+  "title",
+  "intro",
+  "body",
+  "closing",
+  "handle",
+];
+export const linkedKeys: SectionKey[] = ["title", "intro", "body", "closing"];
 const HEADLINE_INK = "#171717";
 
 export type Theme = {
@@ -68,7 +78,7 @@ export const themes: Theme[] = [
   {
     id: "paper",
     name: "Paper",
-    background: "#FAF4E9",
+    background: "#FCF3E6",
     ink: "#24211E",
     accent: "#006D68",
     signature: "#007A78",
@@ -125,6 +135,7 @@ export function withTheme<T extends Design>(design: T, theme: Theme): T {
         ...s.title,
         color: design.marker.on ? HEADLINE_INK : theme.ink,
       },
+      intro: { ...s.intro, color: theme.ink },
       body: { ...s.body, color: theme.ink },
       closing: { ...s.closing, color: theme.ink },
       handle: { ...s.handle, color: theme.signature },
@@ -141,9 +152,18 @@ export function themeDesign(theme: Theme): Design {
           weight: 700,
           color: "",
           lineHeight: 1.15,
-          after: 18,
+          after: 22,
         },
-        body: { ...base, size: 58, color: "", lineHeight: 1.35 },
+        intro: { ...base, size: 51, color: "", lineHeight: 1.35, after: 63 },
+        body: {
+          ...base,
+          size: 60,
+          weight: 500,
+          color: "",
+          lineHeight: 1.35,
+          // Keeps the longest example question on one line at full size.
+          letterSpacing: -1,
+        },
         closing: {
           ...base,
           size: 65,
@@ -151,7 +171,7 @@ export function themeDesign(theme: Theme): Design {
           italic: true,
           color: "",
           lineHeight: 1.3,
-          before: 82,
+          before: 78,
         },
         handle: {
           ...base,
@@ -160,7 +180,7 @@ export function themeDesign(theme: Theme): Design {
           weight: 500,
           color: "",
           lineHeight: 1.35,
-          before: 30,
+          before: 26,
         },
       },
       emphasis: "",
@@ -176,7 +196,8 @@ export function themeDesign(theme: Theme): Design {
       texture: { on: true, intensity: 50 },
       padX: 88,
       padY: 80,
-      paragraphGap: 48,
+      offsetY: 20,
+      paragraphGap: 45,
       linkFonts: true,
       linkSizes: false,
       smartFit: true,
@@ -187,7 +208,8 @@ export function themeDesign(theme: Theme): Design {
 export const initial: Post = {
   ...themeDesign(themes[0]),
   title: "Before 2027 begins,",
-  body: "take a moment and ask yourself:\n\nWhat should I *stop* doing?\n\nWhat should I *continue* doing?\n\nWhat should I finally *start* doing?",
+  intro: "take a moment and ask yourself:",
+  body: "What should I *stop* doing?\n\nWhat should I *continue* doing?\n\nWhat should I finally *start* doing?",
   closing: "Be honest with yourself.",
   handle: "@nigute.guides",
   height: 1350,
@@ -246,7 +268,7 @@ export function setMarker<T extends Design>(design: T, on: boolean): T {
     : next;
 }
 export function designOf(post: Post): Design {
-  const { title, body, closing, handle, height, template, ...design } = post;
+  const { title, intro, body, closing, handle, height, template, ...design } = post;
   return design;
 }
 
@@ -271,6 +293,7 @@ export const limits = {
   space: [0, 300],
   padX: [0, 300],
   padY: [0, 400],
+  offsetY: [-300, 300],
   paragraphGap: [0, 200],
   opacity: [10, 100],
   thickness: [20, 180],
@@ -285,9 +308,8 @@ export function normalizeDesign(value: unknown, d: Design): Design {
     styles = obj(v.styles),
     m = obj(v.marker),
     t = obj(v.texture);
-  const section = (key: SectionKey): SectionStyle => {
-    const s = obj(styles[key]),
-      f = d.styles[key];
+  const section = (key: SectionKey, f = d.styles[key]): SectionStyle => {
+    const s = obj(styles[key]);
     return {
       font: str(s.font, f.font).replace(/["\\;]/g, "") || f.font,
       size: num(s.size, f.size, ...limits.size),
@@ -305,10 +327,19 @@ export function normalizeDesign(value: unknown, d: Design): Design {
       after: num(s.after, f.after, ...limits.space),
     };
   };
+  const body = section("body");
   return {
     styles: {
       title: section("title"),
-      body: section("body"),
+      // Designs saved before introductions existed get one matching their body.
+      intro: section("intro", {
+        ...d.styles.intro,
+        font: body.font,
+        color: body.color,
+        align: body.align,
+        size: v.linkSizes === true ? body.size : Math.round(body.size * 0.85),
+      }),
+      body,
       closing: section("closing"),
       handle: section("handle"),
     },
@@ -328,6 +359,8 @@ export function normalizeDesign(value: unknown, d: Design): Design {
     },
     padX: num(v.padX, d.padX, ...limits.padX),
     padY: num(v.padY, d.padY, ...limits.padY),
+    // Designs saved before this setting existed were exactly centred.
+    offsetY: num(v.offsetY, 0, ...limits.offsetY),
     paragraphGap: num(v.paragraphGap, d.paragraphGap, ...limits.paragraphGap),
     linkFonts: bool(v.linkFonts, d.linkFonts),
     linkSizes: bool(v.linkSizes, d.linkSizes),
@@ -337,6 +370,8 @@ export function normalizeDesign(value: unknown, d: Design): Design {
 function content(v: Loose) {
   return {
     title: str(v.title, initial.title),
+    // Never guessed from the body: older posts simply have none.
+    intro: str(v.intro, ""),
     body: str(v.body, initial.body),
     closing: str(v.closing, initial.closing),
     handle: str(v.handle, initial.handle),
@@ -373,6 +408,7 @@ export function migrateV1(value: unknown): Post {
     const size = num(v.size, 60, 30, 90);
     for (const [key, ratio] of [
       ["title", 1.45],
+      ["intro", 0.85],
       ["body", 1],
       ["closing", 1.04],
       ["handle", 0.58],

@@ -1,16 +1,12 @@
+import { headlineInk, inlineInk } from "./contrast.ts";
 import { paintStroke } from "./highlight.ts";
 import { layoutPost } from "./layout.ts";
 import type { Layout, PlacedFragment } from "./layout.ts";
-import { rgb } from "./noise.ts";
+import { graphemes } from "./measure.ts";
 import { WIDTH } from "./post.ts";
 import type { Post } from "./post.ts";
 import { paintPaper } from "./texture.ts";
 
-/** Dark or light ink, whichever reads better on the highlighter colour. */
-function inkOn(color: string) {
-  const [r, g, b] = rgb(color);
-  return r * 0.299 + g * 0.587 + b * 0.114 > 128 ? "#171717" : "#FFFFFF";
-}
 function paintText(c: CanvasRenderingContext2D, part: PlacedFragment, y: number) {
   c.font = part.font;
   if (!part.spacing) {
@@ -21,7 +17,7 @@ function paintText(c: CanvasRenderingContext2D, part: PlacedFragment, y: number)
   // Measuring the prefix keeps the kerning between letters.
   let prefix = "",
     count = 0;
-  for (const ch of part.text) {
+  for (const ch of graphemes(part.text)) {
     c.fillText(
       ch,
       part.x + c.measureText(prefix).width + part.spacing * count++,
@@ -29,6 +25,21 @@ function paintText(c: CanvasRenderingContext2D, part: PlacedFragment, y: number)
     );
     prefix += ch;
   }
+}
+/** Highlighted text that stays hard to read with the chosen colours. */
+export function contrastNotice(post: Post, layout: Layout): string {
+  const weak = layout.lines.some(({ section, parts }) =>
+    parts.some((part) =>
+      part.mark
+        ? !inlineInk(post, post.styles[section]).readable
+        : section === "title" &&
+          post.marker.on &&
+          !headlineInk(post, part.em).readable,
+    ),
+  );
+  return weak
+    ? "Highlighted text is hard to read. Change the text or highlight colour, or the highlight opacity."
+    : "";
 }
 /**
  * Paints a post. The preview, PNG export and batch all come through here, so
@@ -83,10 +94,12 @@ export function draw(canvas: HTMLCanvasElement, post: Post): Layout {
   for (const line of layout.lines)
     for (const part of line.parts) {
       c.fillStyle = part.mark
-        ? inkOn(marker.color)
-        : part.em
-          ? post.emphasis
-          : styles[line.section].color;
+        ? inlineInk(post, styles[line.section]).color
+        : line.section === "title" && marker.on
+          ? headlineInk(post, part.em).color
+          : part.em
+            ? post.emphasis
+            : styles[line.section].color;
       paintText(c, part, line.baseline);
     }
   return layout;

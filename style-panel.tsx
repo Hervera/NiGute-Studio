@@ -146,8 +146,8 @@ function SectionGroup(props: {
   );
 }
 
-function TemplateGroup(props: Props & { defaults: Design }) {
-  const { post, edit, templates, setTemplates, notify, defaults } = props;
+function TemplateGroup(props: Props) {
+  const { post, edit, templates, setTemplates, notify } = props;
   const [name, setName] = useState("");
   const custom = templates.find((t) => t.id === post.template),
     builtIn = themes.find((t) => t.id === post.template) ?? themes[0];
@@ -195,9 +195,9 @@ function TemplateGroup(props: Props & { defaults: Design }) {
       </label>
       <div className="row">
         <button
-          title="Copy the selected template"
+          title="Copy the style shown now as a new template"
           onClick={() =>
-            add(`${custom?.name ?? builtIn.name} copy`, defaults)
+            add(`${custom?.name ?? builtIn.name} copy`, designOf(post))
           }
         >
           <Copy />
@@ -306,8 +306,9 @@ export function StylePanel(props: Props) {
           )
         }
       />
-      <TemplateGroup {...props} defaults={defaults} />
+      <TemplateGroup {...props} />
       <SectionGroup title="Headline" id="title" {...section} />
+      <SectionGroup title="Introduction" id="intro" {...section} />
       <SectionGroup title="Body" id="body" {...section} />
       <SectionGroup title="Closing line" id="closing" {...section} />
       <SectionGroup title="Signature" id="handle" {...section} />
@@ -317,6 +318,7 @@ export function StylePanel(props: Props) {
           set({
             padX: defaults.padX,
             padY: defaults.padY,
+            offsetY: defaults.offsetY,
             paragraphGap: defaults.paragraphGap,
           })
         }
@@ -334,6 +336,13 @@ export function StylePanel(props: Props) {
           value={post.padY}
           range={limits.padY}
           onChange={(padY) => set({ padY })}
+        />
+        <NumberField
+          label="Vertical offset"
+          unit="px"
+          value={post.offsetY}
+          range={limits.offsetY}
+          onChange={(offsetY) => set({ offsetY })}
         />
         <NumberField
           label="Paragraph spacing"
