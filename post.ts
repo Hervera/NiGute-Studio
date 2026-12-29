@@ -1,0 +1,389 @@
+// The post model: what is saved, what templates contain and how links behave.
+export type SectionKey = "title" | "body" | "closing" | "handle";
+export type Align = "left" | "center" | "right";
+export type SectionStyle = {
+  font: string;
+  size: number;
+  weight: number;
+  italic: boolean;
+  color: string;
+  letterSpacing: number;
+  lineHeight: number;
+  align: Align;
+  before: number;
+  after: number;
+};
+export type Marker = {
+  on: boolean;
+  color: string;
+  /** 0–100 */
+  opacity: number;
+  /** Stroke height as a percentage of the text size. */
+  thickness: number;
+  /** Vertical shift as a percentage of the text size; positive moves down. */
+  offset: number;
+  /** Pixels the stroke continues past each end of the headline. */
+  extend: number;
+};
+export type Design = {
+  styles: Record<SectionKey, SectionStyle>;
+  emphasis: string;
+  marker: Marker;
+  background: string;
+  texture: { on: boolean; intensity: number };
+  padX: number;
+  padY: number;
+  paragraphGap: number;
+  linkFonts: boolean;
+  linkSizes: boolean;
+  smartFit: boolean;
+};
+export type Post = Design & {
+  title: string;
+  body: string;
+  closing: string;
+  handle: string;
+  height: number;
+  /** Built-in theme id or custom template id. */
+  template: string;
+};
+export type Template = { id: string; name: string; design: Design };
+
+export const WIDTH = 1080;
+export const HEIGHTS = [1350, 1080, 1920];
+export const sectionKeys: SectionKey[] = ["title", "body", "closing", "handle"];
+export const linkedKeys: SectionKey[] = ["title", "body", "closing"];
+const HEADLINE_INK = "#171717";
+
+export type Theme = {
+  id: string;
+  name: string;
+  background: string;
+  ink: string;
+  accent: string;
+  signature: string;
+  marker: string;
+};
+export const themes: Theme[] = [
+  {
+    id: "paper",
+    name: "Paper",
+    background: "#FAF4E9",
+    ink: "#24211E",
+    accent: "#006D68",
+    signature: "#007A78",
+    marker: "#DFFF32",
+  },
+  {
+    id: "lagoon",
+    name: "Lagoon",
+    background: "#004C49",
+    ink: "#FFFCF0",
+    accent: "#DDFF48",
+    signature: "#DDFF48",
+    marker: "#D9FF38",
+  },
+  {
+    id: "blush",
+    name: "Blush",
+    background: "#FFE7DB",
+    ink: "#462329",
+    accent: "#9B3643",
+    signature: "#9B3643",
+    marker: "#FFB090",
+  },
+  {
+    id: "midnight",
+    name: "Midnight",
+    background: "#17223C",
+    ink: "#FFF8EF",
+    accent: "#A9D6FF",
+    signature: "#A9D6FF",
+    marker: "#BBCEFF",
+  },
+];
+
+const base = {
+  font: "Lora",
+  weight: 400,
+  italic: false,
+  letterSpacing: 0,
+  align: "left" as Align,
+  before: 0,
+  after: 0,
+};
+/** Recolours a design without touching its typography or spacing. */
+export function withTheme<T extends Design>(design: T, theme: Theme): T {
+  const s = design.styles;
+  return {
+    ...design,
+    background: theme.background,
+    emphasis: theme.accent,
+    marker: { ...design.marker, color: theme.marker },
+    styles: {
+      title: {
+        ...s.title,
+        color: design.marker.on ? HEADLINE_INK : theme.ink,
+      },
+      body: { ...s.body, color: theme.ink },
+      closing: { ...s.closing, color: theme.ink },
+      handle: { ...s.handle, color: theme.signature },
+    },
+  };
+}
+export function themeDesign(theme: Theme): Design {
+  return withTheme(
+    {
+      styles: {
+        title: {
+          ...base,
+          size: 88,
+          weight: 700,
+          color: "",
+          lineHeight: 1.15,
+          after: 18,
+        },
+        body: { ...base, size: 58, color: "", lineHeight: 1.35 },
+        closing: {
+          ...base,
+          size: 65,
+          weight: 700,
+          italic: true,
+          color: "",
+          lineHeight: 1.3,
+          before: 82,
+        },
+        handle: {
+          ...base,
+          font: "DM Sans",
+          size: 38,
+          weight: 500,
+          color: "",
+          lineHeight: 1.35,
+          before: 30,
+        },
+      },
+      emphasis: "",
+      marker: {
+        on: true,
+        color: "",
+        opacity: 96,
+        thickness: 126,
+        offset: 4,
+        extend: 38,
+      },
+      background: "",
+      texture: { on: true, intensity: 50 },
+      padX: 88,
+      padY: 80,
+      paragraphGap: 48,
+      linkFonts: true,
+      linkSizes: false,
+      smartFit: true,
+    },
+    theme,
+  );
+}
+export const initial: Post = {
+  ...themeDesign(themes[0]),
+  title: "Before 2027 begins,",
+  body: "take a moment and ask yourself:\n\nWhat should I *stop* doing?\n\nWhat should I *continue* doing?\n\nWhat should I finally *start* doing?",
+  closing: "Be honest with yourself.",
+  handle: "@nigute.guides",
+  height: 1350,
+  template: "paper",
+};
+
+/** Edits one section and carries linked properties over to its siblings. */
+export function editSection<T extends Design>(
+  design: T,
+  key: SectionKey,
+  patch: Partial<SectionStyle>,
+): T {
+  const styles = {
+    ...design.styles,
+    [key]: { ...design.styles[key], ...patch },
+  };
+  if (linkedKeys.includes(key))
+    for (const other of linkedKeys) {
+      if (other === key) continue;
+      if (design.linkFonts && patch.font !== undefined)
+        styles[other] = { ...styles[other], font: patch.font };
+      if (design.linkSizes && patch.size !== undefined)
+        styles[other] = { ...styles[other], size: patch.size };
+    }
+  return { ...design, styles };
+}
+/** Restores one section, leaving a shared (linked) text size as it is. */
+export function resetSection<T extends Design>(
+  design: T,
+  key: SectionKey,
+  defaults: Design,
+): T {
+  const patch = { ...defaults.styles[key] };
+  if (design.linkSizes && linkedKeys.includes(key))
+    patch.size = design.styles[key].size;
+  return editSection(design, key, patch);
+}
+export function setLinkFonts<T extends Design>(design: T, on: boolean): T {
+  const next = { ...design, linkFonts: on };
+  return on
+    ? editSection(next, "title", { font: design.styles.title.font })
+    : next;
+}
+export function setLinkSizes<T extends Design>(design: T, on: boolean): T {
+  const next = { ...design, linkSizes: on };
+  return on ? editSection(next, "body", { size: design.styles.body.size }) : next;
+}
+/** Toggles the headline marker, keeping an untouched headline colour legible. */
+export function setMarker<T extends Design>(design: T, on: boolean): T {
+  const { title, body } = design.styles;
+  const from = on ? body.color : HEADLINE_INK,
+    to = on ? HEADLINE_INK : body.color;
+  const next = { ...design, marker: { ...design.marker, on } };
+  return title.color.toLowerCase() === from.toLowerCase()
+    ? editSection(next, "title", { color: to })
+    : next;
+}
+export function designOf(post: Post): Design {
+  const { title, body, closing, handle, height, template, ...design } = post;
+  return design;
+}
+
+type Loose = Record<string, unknown>;
+const obj = (v: unknown): Loose =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Loose) : {};
+const num = (v: unknown, fallback: number, min: number, max: number) =>
+  typeof v === "number" && Number.isFinite(v)
+    ? Math.min(max, Math.max(min, v))
+    : fallback;
+const bool = (v: unknown, fallback: boolean) =>
+  typeof v === "boolean" ? v : fallback;
+const str = (v: unknown, fallback: string) =>
+  typeof v === "string" ? v : fallback;
+const hex = (v: unknown, fallback: string) =>
+  typeof v === "string" && /^#[\da-f]{6}$/i.test(v) ? v : fallback;
+
+export const limits = {
+  size: [16, 200],
+  letterSpacing: [-5, 20],
+  lineHeight: [0.8, 2.5],
+  space: [0, 300],
+  padX: [0, 300],
+  padY: [0, 400],
+  paragraphGap: [0, 200],
+  opacity: [10, 100],
+  thickness: [20, 180],
+  offset: [-60, 60],
+  extend: [0, 90],
+  intensity: [0, 100],
+} as const satisfies Record<string, readonly [number, number]>;
+
+/** Fills gaps and clamps bad values so any stored design is safe to render. */
+export function normalizeDesign(value: unknown, d: Design): Design {
+  const v = obj(value),
+    styles = obj(v.styles),
+    m = obj(v.marker),
+    t = obj(v.texture);
+  const section = (key: SectionKey): SectionStyle => {
+    const s = obj(styles[key]),
+      f = d.styles[key];
+    return {
+      font: str(s.font, f.font).replace(/["\\;]/g, "") || f.font,
+      size: num(s.size, f.size, ...limits.size),
+      weight: [400, 500, 600, 700].includes(s.weight as number)
+        ? (s.weight as number)
+        : f.weight,
+      italic: bool(s.italic, f.italic),
+      color: hex(s.color, f.color),
+      letterSpacing: num(s.letterSpacing, f.letterSpacing, ...limits.letterSpacing),
+      lineHeight: num(s.lineHeight, f.lineHeight, ...limits.lineHeight),
+      align: (["left", "center", "right"] as unknown[]).includes(s.align)
+        ? (s.align as Align)
+        : f.align,
+      before: num(s.before, f.before, ...limits.space),
+      after: num(s.after, f.after, ...limits.space),
+    };
+  };
+  return {
+    styles: {
+      title: section("title"),
+      body: section("body"),
+      closing: section("closing"),
+      handle: section("handle"),
+    },
+    emphasis: hex(v.emphasis, d.emphasis),
+    marker: {
+      on: bool(m.on, d.marker.on),
+      color: hex(m.color, d.marker.color),
+      opacity: num(m.opacity, d.marker.opacity, ...limits.opacity),
+      thickness: num(m.thickness, d.marker.thickness, ...limits.thickness),
+      offset: num(m.offset, d.marker.offset, ...limits.offset),
+      extend: num(m.extend, d.marker.extend, ...limits.extend),
+    },
+    background: hex(v.background, d.background),
+    texture: {
+      on: bool(t.on, d.texture.on),
+      intensity: num(t.intensity, d.texture.intensity, ...limits.intensity),
+    },
+    padX: num(v.padX, d.padX, ...limits.padX),
+    padY: num(v.padY, d.padY, ...limits.padY),
+    paragraphGap: num(v.paragraphGap, d.paragraphGap, ...limits.paragraphGap),
+    linkFonts: bool(v.linkFonts, d.linkFonts),
+    linkSizes: bool(v.linkSizes, d.linkSizes),
+    smartFit: bool(v.smartFit, d.smartFit),
+  };
+}
+function content(v: Loose) {
+  return {
+    title: str(v.title, initial.title),
+    body: str(v.body, initial.body),
+    closing: str(v.closing, initial.closing),
+    handle: str(v.handle, initial.handle),
+    height: HEIGHTS.includes(v.height as number)
+      ? (v.height as number)
+      : initial.height,
+  };
+}
+export function normalizePost(value: unknown): Post {
+  const v = obj(value),
+    template = str(v.template, "paper"),
+    theme = themes.find((t) => t.id === template) ?? themes[0];
+  return {
+    ...normalizeDesign(v, themeDesign(theme)),
+    ...content(v),
+    template,
+  };
+}
+/**
+ * Converts a version 1 draft. Text, theme and format always carry over. Style
+ * values the user had changed are kept; untouched ones get the new defaults.
+ */
+export function migrateV1(value: unknown): Post {
+  const v = obj(value),
+    theme = themes[v.theme as number] ?? themes[0];
+  let post: Post = {
+    ...themeDesign(theme),
+    ...content(v),
+    template: theme.id,
+  };
+  if (typeof v.font === "string" && v.font !== "Georgia")
+    post = editSection(post, "title", { font: v.font });
+  if (typeof v.size === "number" && v.size !== 60) {
+    const size = num(v.size, 60, 30, 90);
+    for (const [key, ratio] of [
+      ["title", 1.45],
+      ["body", 1],
+      ["closing", 1.04],
+      ["handle", 0.58],
+    ] as const)
+      post = editSection(post, key, { size: Math.round(size * ratio) });
+  }
+  if (v.center === true)
+    for (const key of sectionKeys)
+      post = editSection(post, key, { align: "center" });
+  if (v.marker === false) post = setMarker(post, false);
+  if (v.grain === false)
+    post = { ...post, texture: { ...post.texture, on: false } };
+  return normalizePost(post);
+}
