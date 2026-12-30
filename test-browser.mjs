@@ -151,7 +151,7 @@ await body.locator("summary").click();
 await body.getByLabel("Font size (px)", { exact: true }).fill("44");
 let now = await draft(page);
 assert.equal(now.styles.body.size, 44);
-assert.equal(now.styles.title.size, 88);
+assert.equal(now.styles.title.size, 84);
 assert.notEqual(await preview(page), shown);
 await page.keyboard.press("ControlOrMeta+z");
 assert.equal(await difference(page, shown, await preview(page)), 0);
@@ -315,39 +315,10 @@ async function checkOldDraft() {
   assert.deepEqual(now.styles.body, styles.body);
   assert.equal(now.emphasisStyle.inherit, true);
 }
-/**
- * The approved design. Its highlighter was drawn for the older Lora headline,
- * 5.4px wider, so only the stroke's right-hand tip may differ.
- */
+/** The approved design, pixel for pixel. */
 async function checkApproved(page, shown) {
-  const approved = asUrl(await readFile(new URL("fixtures/approved-paper.png", import.meta.url)));
-  const result = await page.evaluate(
-    async (sources) => {
-      const [x, y] = await Promise.all(
-        sources.map(async (src) => {
-          const i = new Image();
-          i.src = src;
-          await i.decode();
-          const c = new OffscreenCanvas(1080, 1350).getContext("2d");
-          c.drawImage(i, 0, 0);
-          return c.getImageData(0, 0, 1080, 1350).data;
-        }),
-      );
-      let tip = 0,
-        elsewhere = 0;
-      for (let i = 0; i < x.length; i += 4) {
-        if (x[i] === y[i] && x[i + 1] === y[i + 1] && x[i + 2] === y[i + 2]) continue;
-        const px = (i / 4) % 1080,
-          py = Math.floor(i / 4 / 1080);
-        if (px >= 800 && px < 935 && py >= 275 && py < 390) tip++;
-        else elsewhere++;
-      }
-      return { tip, elsewhere };
-    },
-    [shown, approved],
-  );
-  assert.equal(result.elsewhere, 0, "differs from the approved image");
-  assert(result.tip < 1500, `highlighter tip: ${result.tip} pixels`);
+  const approved = await readFile(new URL("fixtures/approved-paper.png", import.meta.url));
+  assert.equal(await difference(page, shown, asUrl(approved)), 0, "differs from the approved image");
 }
 async function checkEmphasis() {
   const page = await open();
@@ -360,6 +331,15 @@ async function checkEmphasis() {
   const weights = (g) => g.getByLabel("Font weight").locator("option").evaluateAll((o) => o.map((x) => +x.value));
 
   // Only real weights and styles are offered.
+  await headline.getByLabel("Font family").selectOption("Merriweather Display");
+  await headline.getByLabel("Font weight").selectOption("900");
+  await ready(page);
+  assert.equal((await draft(page)).styles.title.weight, 900);
+  await page.reload();
+  await ready(page);
+  assert.equal((await draft(page)).styles.title.weight, 900);
+  await tab(page, "Style");
+  for (const g of [em, headline, templates]) await g.locator("summary").click();
   assert.deepEqual(await weights(headline), [400, 500, 600, 700, 800, 900]);
   assert.equal(await headline.getByLabel("Italic").count(), 0);
   await headline.getByLabel("Font family").selectOption("Lora");
@@ -367,8 +347,7 @@ async function checkEmphasis() {
   assert.deepEqual(await weights(headline), [400, 500, 600, 700]);
   assert.equal(await headline.getByLabel("Italic").count(), 1);
   assert.equal((await draft(page)).styles.title.weight, 700);
-  await headline.getByLabel("Font family").selectOption("Merriweather Display");
-  await headline.getByLabel("Font weight").selectOption("900");
+  await headline.getByLabel("Font family").selectOption("Merriweather");
   await ready(page);
   assert.equal(await difference(page, original, await preview(page)), 0);
 

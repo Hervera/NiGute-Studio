@@ -236,11 +236,11 @@ export function themeDesign(theme: Theme): Design {
       ...design.styles,
       title: {
         ...title,
-        font: "Merriweather Display",
-        weight: 900,
-        letterSpacing: -0.8,
-        before: 1,
-        after: 21,
+        font: "Merriweather",
+        size: 84,
+        letterSpacing: -0.3,
+        before: 4.8,
+        after: 21.8,
       },
       closing: {
         ...closing,

@@ -282,7 +282,7 @@ for (const [font, { weights, italic }] of Object.entries(bundled)) {
         `${font} ${w} ${style}`,
       );
 }
-const black = editSection(initial, "title", { weight: 900 });
+const black = editSection(initial, "title", { font: "Merriweather Display", weight: 900 });
 assert.equal(normalizePost(JSON.parse(JSON.stringify(black))).styles.title.weight, 900);
 assert.equal(normalizePost({ ...black, styles: { title: { font: "Lora", weight: 900 } } }).styles.title.weight, 700);
 assert.equal(editSection(black, "title", { font: "Inter" }).styles.title.weight, 700);
@@ -293,7 +293,7 @@ assert.equal(facesOf("constructor").weights.length, 4);
 // The approved Paper type, and links that leave it alone.
 const face = ({ font, size, weight, italic, letterSpacing }) =>
   [font, size, weight, italic, letterSpacing].join("|");
-const approvedHeadline = "Merriweather Display|88|900|false|-0.8",
+const approvedHeadline = "Merriweather|84|700|false|-0.3",
   approvedEmphasis = "Source Serif 4|60|700|true|-1.6",
   approvedClosing = "Source Serif 4|69|700|true|-2.9";
 assert.equal(face(initial.styles.title), approvedHeadline);
@@ -312,7 +312,7 @@ assert.deepEqual(partly.styles.body, classic.styles.body);
 const own = editEmphasis(initial, { font: "Playfair Display", size: 66, letterSpacing: 2 });
 assert.deepEqual(own.styles, initial.styles);
 assert.equal(face(emphasisIn(own, "body")), "Playfair Display|66|700|true|2");
-assert.equal(emphasisIn(own, "title").size, 66 * (88 / 60));
+assert.equal(emphasisIn(own, "title").size, 66 * (84 / 60));
 assert.equal(editEmphasis(own, { font: "Merriweather Display" }).emphasisStyle.italic, false);
 const follows = setEmphasisInherit(initial, true);
 assert.equal(face(emphasisIn(follows, "body")), "Lora|60|700|true|-1");
@@ -360,7 +360,7 @@ assert.deepEqual(bodyLines(90, "*a* b\n\nc *d*"), bodyLines(60, "a b\n\nc d"));
 
 // Font loading: right faces requested, and a failure never passes silently.
 const specs = requiredFonts(initial).map(([spec]) => spec);
-for (const want of ['900 40px "Merriweather Display"', '400 40px "Lora"', '500 40px "Lora"', 'italic 700 40px "Source Serif 4"', '500 40px "DM Sans"'])
+for (const want of ['700 40px "Merriweather"', '400 40px "Lora"', '500 40px "Lora"', 'italic 700 40px "Source Serif 4"', '500 40px "DM Sans"'])
   assert(specs.some((s) => s.startsWith(want)), want);
 const loaded = new Set();
 document.fonts = {

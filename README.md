@@ -24,6 +24,6 @@ npm run test:browser drives the built file in an installed Google Chrome. Build 
 
 fixtures/approved-paper.png is the approved Paper design. The browser test compares the app with it pixel by pixel, which expects the same text rendering as Chrome on macOS.
 
-Merriweather Display is Merriweather with its optical size axis, which the browser sets from the font size. Do not fix that axis: the approved headline is drawn at 88, not at the 144 maximum.
+Merriweather Display is Merriweather with its optical size axis, which the browser sets from the font size. Do not fix that axis: text drawn at 88px uses 88, not the 144 maximum.
 
 Bundled fonts are in fonts/ under the SIL Open Font License 1.1; see fonts/licenses.
