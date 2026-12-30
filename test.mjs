@@ -5,12 +5,18 @@ import { ensureFonts, fontsReady, requiredFonts } from "./fonts.ts";
 import { historyReducer } from "./history.ts";
 import { layoutPost } from "./layout.ts";
 import { measure, tokenize } from "./measure.ts";
+import { bundled, facesOf } from "./font-list.ts";
 import {
+  designOf,
+  editEmphasis,
   editSection,
+  emphasisIn,
   initial,
   migrateV1,
+  normalizeDesign,
   normalizePost,
   resetSection,
+  setEmphasisInherit,
   setLinkFonts,
   setLinkSizes,
   setMarker,
@@ -62,8 +68,11 @@ assert.equal(
   "canvas",
 );
 
+// One family throughout, as every post was before Paper mixed its fonts.
+const { background, emphasis, ...type } = themeDesign(themes[1]);
+const classic = { ...initial, ...type };
 // The mock font is wider than Lora, so most checks start from plain spacing.
-const plainPost = editSection({ ...initial, intro: "", offsetY: 0 }, "body", {
+const plainPost = editSection({ ...classic, intro: "", offsetY: 0 }, "body", {
   size: 58,
   letterSpacing: 0,
 });
@@ -76,7 +85,9 @@ const rows = (l, section = "body") =>
 // Measurement: letter spacing, touching punctuation and highlights.
 assert.equal(measure(ctx, "abcd", '10px "Lora"', 0), 20.8);
 assert.equal(measure(ctx, "abcd", '10px "Lora"', 2), 28.8);
-const tokens = tokenize(ctx, "a *stop*, ==b c==", plainPost.styles.body, 50, 900);
+const at50 = { ...plainPost.styles.body, size: 50 },
+  strong50 = { ...at50, weight: 700, italic: true };
+const tokens = tokenize(ctx, "a *stop*, ==b c==", at50, strong50, 900);
 assert.deepEqual(
   tokens.map((t) => t.parts.map((p) => p.text).join("")),
   ["a", " ", "stop,", " ", "b", " ", "c"],
@@ -125,7 +136,7 @@ const free = setLinkFonts(initial, false);
 const solo = editSection(free, "body", { font: "Inter", size: 40, weight: 600 });
 assert.deepEqual(solo.styles.title, initial.styles.title);
 assert.deepEqual(solo.styles.closing, initial.styles.closing);
-const family = editSection(initial, "closing", { font: "Inter" });
+const family = editSection(classic, "closing", { font: "Inter" });
 assert.equal(family.styles.title.font, "Inter");
 assert.equal(family.styles.body.size, 60);
 assert.equal(family.styles.intro.font, "Inter");
@@ -190,7 +201,7 @@ const boldWide = {
 };
 inside(layoutPost(boldWide, { ...plainPost, ...off, body: "*" + "e".repeat(28) + "*" }));
 assert.deepEqual(
-  tokenize(ctx, "\u{1F469}\u200D\u{1F4BB}".repeat(40), plainPost.styles.body, 50, 900)[0]
+  tokenize(ctx, "\u{1F469}\u200D\u{1F4BB}".repeat(40), at50, strong50, 900)[0]
     .parts[0].text,
   "\u{1F469}\u200D\u{1F4BB}",
 );
@@ -252,9 +263,104 @@ assert.match(contrastNotice(dim, layoutPost(ctx, dim)), /hard to read/);
 assert.equal(headlineInk(dim, false).color, "#171717");
 assert.equal(headlineInk(lagoon, true).color, "#171717");
 
+// Fonts only offer, and only keep, weights and styles that are bundled.
+const css = readFileSync("fonts/fonts.css", "utf8");
+for (const [font, { weights, italic }] of Object.entries(bundled)) {
+  const found = [...css.matchAll(/@font-face \{([^}]+)\}/g)]
+    .map((m) => m[1])
+    .filter((f) => f.includes(`font-family: '${font}'`));
+  assert(found.length, font);
+  assert.equal(found.some((f) => f.includes("style: italic")), italic, font);
+  for (const style of italic ? ["normal", "italic"] : ["normal"])
+    for (const w of weights)
+      assert.equal(
+        found.filter((f) => {
+          const [from, to = from] = f.match(/weight: ([\d ]+)/)[1].split(" ");
+          return f.includes(`style: ${style}`) && w >= from && w <= to;
+        }).length,
+        2,
+        `${font} ${w} ${style}`,
+      );
+}
+const black = editSection(initial, "title", { weight: 900 });
+assert.equal(normalizePost(JSON.parse(JSON.stringify(black))).styles.title.weight, 900);
+assert.equal(normalizePost({ ...black, styles: { title: { font: "Lora", weight: 900 } } }).styles.title.weight, 700);
+assert.equal(editSection(black, "title", { font: "Inter" }).styles.title.weight, 700);
+assert(!editSection(initial, "closing", { font: "Merriweather Display" }).styles.closing.italic);
+assert.deepEqual(facesOf("Georgia").weights, [400, 700]);
+assert.equal(facesOf("constructor").weights.length, 4);
+
+// The approved Paper type, and links that leave it alone.
+const face = ({ font, size, weight, italic, letterSpacing }) =>
+  [font, size, weight, italic, letterSpacing].join("|");
+const approvedHeadline = "Merriweather Display|88|900|false|-0.8",
+  approvedEmphasis = "Source Serif 4|60|700|true|-1.6",
+  approvedClosing = "Source Serif 4|69|700|true|-2.9";
+assert.equal(face(initial.styles.title), approvedHeadline);
+assert.equal(face(initial.emphasisStyle), approvedEmphasis);
+assert.equal(face(initial.styles.closing), approvedClosing);
+assert.equal(initial.emphasis + initial.styles.closing.color, "#006D68#24211E");
+assert(!initial.linkFonts);
+assert.equal(face(editSection(initial, "body", { font: "Inter" }).styles.title), approvedHeadline);
+assert.equal(face(setLinkFonts(initial, true).emphasisStyle), approvedEmphasis);
+// Resetting a section of an old, linked draft must not restyle its siblings.
+const partly = resetSection(classic, "title", initial);
+assert.equal(face(partly.styles.title), approvedHeadline);
+assert.deepEqual(partly.styles.body, classic.styles.body);
+
+// Emphasis is independent of the body, or follows it.
+const own = editEmphasis(initial, { font: "Playfair Display", size: 66, letterSpacing: 2 });
+assert.deepEqual(own.styles, initial.styles);
+assert.equal(face(emphasisIn(own, "body")), "Playfair Display|66|700|true|2");
+assert.equal(emphasisIn(own, "title").size, 66 * (88 / 60));
+assert.equal(editEmphasis(own, { font: "Merriweather Display" }).emphasisStyle.italic, false);
+const follows = setEmphasisInherit(initial, true);
+assert.equal(face(emphasisIn(follows, "body")), "Lora|60|700|true|-1");
+assert.equal(
+  face(emphasisIn(editSection(follows, "body", { font: "Inter", size: 40 }), "body")),
+  "Inter|40|700|true|-1",
+);
+assert.equal(face(emphasisIn(setEmphasisInherit(follows, false), "body")), "Lora|60|700|true|-1");
+// Designs saved before emphasis had its own type keep following their body.
+const { emphasisStyle, ...before } = designOf(classic);
+const kept = normalizeDesign(before, themeDesign(themes[0]));
+assert(kept.emphasisStyle.inherit && kept.linkFonts);
+assert.deepEqual(kept.styles, classic.styles);
+assert.deepEqual(normalizeDesign(JSON.parse(JSON.stringify(designOf(own))), themeDesign(themes[0])), designOf(own));
+assert.equal(migrateV1({ body: "x", font: "Arial" }).emphasisStyle.inherit, true);
+assert.equal(face(migrateV1({ body: "x", font: "Arial" }).styles.title), "Arial|88|700|false|0");
+
+// Mixed fonts are measured, wrapped and fitted with the emphasis font itself.
+const wideEm = {
+  font: "",
+  measureText(t) {
+    const m = ctx.measureText.call(this, t);
+    return { width: m.width * (/Source Serif/.test(this.font) ? 2 : 1) };
+  },
+};
+const mixed = { ...editEmphasis(plainPost, { ...initial.emphasisStyle, letterSpacing: 3 }), body: "ab *cd* ef" };
+const [line] = layoutPost(wideEm, mixed).lines.filter((l) => l.section === "body");
+const em = line.parts.find((p) => p.em);
+assert.equal(em.width, 2 * 60 * 0.52 * 2 + 3 * 2);
+assert.equal(line.parts[line.parts.indexOf(em) + 1].x, em.x + em.width);
+const fits = "one two three *four* five";
+assert.equal(rows(layoutPost(ctx, { ...mixed, ...off, body: fits })).length, 1);
+assert.equal(rows(layoutPost(wideEm, { ...mixed, ...off, body: fits + " six" })).length, 2);
+const shrunk = layoutPost(wideEm, { ...mixed, body: "one two three *fourth* five" });
+assert(shrunk.fitted && rows(shrunk).length === 1);
+assert.match(
+  shrunk.lines.find((l) => l.section === "body").parts.find((p) => p.em).font,
+  new RegExp(` ${Math.round(60 * (shrunk.sizes.body / 58) * 10) / 10}px`),
+);
+// Larger emphasis never moves a line, wherever it falls in it.
+const bodyLines = (size, body) =>
+  layoutPost(ctx, { ...editEmphasis(mixed, { size }), ...off, body })
+    .lines.map((l) => l.baseline);
+assert.deepEqual(bodyLines(90, "*a* b\n\nc *d*"), bodyLines(60, "a b\n\nc d"));
+
 // Font loading: right faces requested, and a failure never passes silently.
 const specs = requiredFonts(initial).map(([spec]) => spec);
-for (const want of ['700 40px "Lora"', '400 40px "Lora"', '500 40px "Lora"', 'italic 700 40px "Lora"', '500 40px "DM Sans"'])
+for (const want of ['900 40px "Merriweather Display"', '400 40px "Lora"', '500 40px "Lora"', 'italic 700 40px "Source Serif 4"', '500 40px "DM Sans"'])
   assert(specs.some((s) => s.startsWith(want)), want);
 const loaded = new Set();
 document.fonts = {
@@ -272,5 +378,5 @@ const z = new JSZip();
 z.file("test", "ok");
 assert((await z.generateAsync({ type: "uint8array" })).length > 100);
 console.log(
-  "Passed layout, measurement, wrapping, smart-fit, overflow, controls, migration, undo, font loading, JS parse and ZIP tests",
+  "Passed layout, measurement, wrapping, smart-fit, overflow, controls, font weights, emphasis, migration, undo, font loading, JS parse and ZIP tests",
 );

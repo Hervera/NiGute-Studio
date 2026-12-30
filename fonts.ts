@@ -1,41 +1,13 @@
-import { sectionKeys } from "./post.ts";
+import { bundledFonts } from "./font-list.ts";
+import { emphasisIn, sectionKeys } from "./post.ts";
 import type { Post, SectionStyle } from "./post.ts";
 
-export const bundledFonts = [
-  "Lora",
-  "Libre Baskerville",
-  "EB Garamond",
-  "Playfair Display",
-  "Merriweather",
-  "Inter",
-  "DM Sans",
-];
-export const systemFonts = [
-  "Georgia",
-  "Times New Roman",
-  "Arial",
-  "Trebuchet MS",
-  "Courier New",
-];
-export const weights: [number, string][] = [
-  [400, "Regular"],
-  [500, "Medium"],
-  [600, "SemiBold"],
-  [700, "Bold"],
-];
 export function fontSpec(
   s: Pick<SectionStyle, "font" | "weight" | "italic">,
   size: number,
 ) {
   return `${s.italic ? "italic " : ""}${s.weight} ${size}px "${s.font}", serif`;
 }
-/** Emphasised words share the family and size of the text around them. */
-export const emphasized = (s: SectionStyle): SectionStyle => ({
-  ...s,
-  weight: 700,
-  italic: true,
-});
-
 /** Every font face a post draws with, and the characters drawn in it. */
 export function requiredFonts(post: Post) {
   const need = new Map<string, string>();
@@ -43,7 +15,7 @@ export function requiredFonts(post: Post) {
     const text = post[key],
       s = post.styles[key];
     if (!text.trim()) continue;
-    for (const style of text.includes("*") ? [s, emphasized(s)] : [s]) {
+    for (const style of text.includes("*") ? [s, emphasisIn(post, key)] : [s]) {
       const spec = fontSpec(style, 40);
       need.set(spec, (need.get(spec) ?? "") + text);
     }
@@ -87,10 +59,13 @@ const inRange = (code: number, range: string) =>
 /** Explains when the device, not the bundle, has to supply some glyphs. */
 export function fontNotice(post: Post): string {
   const missing = new Set<string>();
-  for (const key of sectionKeys) {
-    const { font } = post.styles[key],
-      text = post[key];
-    if (!text.trim()) continue;
+  const used = sectionKeys.flatMap((key) => {
+    const text = post[key],
+      fonts = [post.styles[key].font];
+    if (text.includes("*")) fonts.push(emphasisIn(post, key).font);
+    return text.trim() ? [...new Set(fonts)].map((font) => ({ font, text })) : [];
+  });
+  for (const { font, text } of used) {
     if (!bundledFonts.includes(font)) {
       if (!isInstalled(font))
         return `${font} is not installed on this device, so a substitute is shown.`;

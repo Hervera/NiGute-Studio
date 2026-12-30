@@ -1,4 +1,4 @@
-import { emphasized, fontSpec } from "./fonts.ts";
+import { fontSpec } from "./fonts.ts";
 import type { SectionStyle } from "./post.ts";
 
 export type Measurer = Pick<CanvasRenderingContext2D, "font" | "measureText">;
@@ -49,23 +49,24 @@ export function tokenize(
   c: Measurer,
   line: string,
   style: SectionStyle,
-  size: number,
+  emphasis: SectionStyle,
   maxWidth: number,
 ): Token[] {
   const tokens: Token[] = [],
-    plain = fontSpec(style, size),
-    strong = fontSpec(emphasized(style), size);
+    plain = fontSpec(style, style.size),
+    strong = fontSpec(emphasis, emphasis.size);
   let mode = "";
   const add = (text: string) => {
     const space = !text.trim(),
       em = mode === "*",
       font = em ? strong : plain,
-      width = measure(c, text, font, style.letterSpacing);
+      spacing = (em ? emphasis : style).letterSpacing,
+      width = measure(c, text, font, spacing);
     const part = {
       text,
       font,
       width,
-      spacing: style.letterSpacing,
+      spacing,
       em,
       mark: mode === "==",
     };

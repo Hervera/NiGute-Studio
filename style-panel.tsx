@@ -7,20 +7,22 @@ import {
   NumberField,
   Toggle,
 } from "./controls.tsx";
-import { bundledFonts, systemFonts, weights } from "./fonts.ts";
+import { bundledFonts, facesOf, systemFonts, weightNames } from "./font-list.ts";
 import {
   designOf,
+  editEmphasis,
   editSection,
   limits,
   resetSection,
   sectionKeys,
+  setEmphasisInherit,
   setLinkFonts,
   setLinkSizes,
   setMarker,
   themeDesign,
   themes,
 } from "./post.ts";
-import type { Design, Post, SectionKey, Template } from "./post.ts";
+import type { Design, Post, SectionKey, SectionStyle, Template } from "./post.ts";
 
 export type Edit = (change: (post: Post) => Post, tag?: string) => void;
 type Props = {
@@ -31,28 +33,20 @@ type Props = {
   notify: (message: string) => void;
 };
 
-function SectionGroup(props: {
-  title: string;
-  id: SectionKey;
-  post: Post;
-  edit: Edit;
-  defaults: Design;
+type TypeStyle = Pick<
+  SectionStyle,
+  "font" | "size" | "weight" | "italic" | "color" | "letterSpacing"
+>;
+/** The controls shared by every section and by emphasised words. */
+function TypeFields(props: {
+  value: TypeStyle;
+  set: (patch: Partial<TypeStyle>) => void;
 }) {
-  const { title, id, post, edit, defaults } = props,
-    s = post.styles[id];
-  const set = (patch: Partial<typeof s>) =>
-    edit((p) => editSection(p, id, patch), id + Object.keys(patch));
-  const fonts = [...bundledFonts, ...systemFonts];
+  const { value: s, set } = props,
+    fonts = [...bundledFonts, ...systemFonts],
+    faces = facesOf(s.font);
   return (
-    <Group
-      title={title}
-      onReset={() =>
-        edit((p) => {
-          const next = resetSection(p, id, defaults);
-          return id === "body" ? { ...next, emphasis: defaults.emphasis } : next;
-        })
-      }
-    >
+    <>
       <label>
         Font family
         <select value={s.font} onChange={(e) => set({ font: e.target.value })}>
@@ -75,9 +69,9 @@ function SectionGroup(props: {
           value={s.weight}
           onChange={(e) => set({ weight: +e.target.value })}
         >
-          {weights.map(([w, name]) => (
+          {faces.weights.map((w) => (
             <option key={w} value={w}>
-              {name} {w}
+              {weightNames[w]} {w}
             </option>
           ))}
         </select>
@@ -89,25 +83,18 @@ function SectionGroup(props: {
         range={limits.size}
         onChange={(size) => set({ size })}
       />
-      <Toggle
-        label="Italic"
-        value={s.italic}
-        onChange={(italic) => set({ italic })}
-      />
+      {faces.italic && (
+        <Toggle
+          label="Italic"
+          value={s.italic}
+          onChange={(italic) => set({ italic })}
+        />
+      )}
       <ColorField
         label="Text colour"
         value={s.color}
         onChange={(color) => set({ color })}
       />
-      {id === "body" && (
-        <ColorField
-          label="Emphasis colour"
-          value={post.emphasis}
-          onChange={(emphasis) =>
-            edit((p) => ({ ...p, emphasis }), "emphasis")
-          }
-        />
-      )}
       <NumberField
         label="Letter spacing"
         unit="px"
@@ -116,6 +103,67 @@ function SectionGroup(props: {
         range={limits.letterSpacing}
         onChange={(letterSpacing) => set({ letterSpacing })}
       />
+    </>
+  );
+}
+
+function EmphasisGroup(props: { post: Post; edit: Edit; defaults: Design }) {
+  const { post, edit, defaults } = props,
+    { emphasis: color, emphasisStyle } = post;
+  const recolor = (emphasis: string) =>
+    edit((p) => ({ ...p, emphasis }), "emphasis");
+  return (
+    <Group
+      title="Emphasis"
+      onReset={() =>
+        edit((p) => ({
+          ...p,
+          emphasis: defaults.emphasis,
+          emphasisStyle: defaults.emphasisStyle,
+        }))
+      }
+    >
+      <Toggle
+        label="Inherit typography from body"
+        value={emphasisStyle.inherit}
+        onChange={(on) => edit((p) => setEmphasisInherit(p, on))}
+      />
+      {emphasisStyle.inherit ? (
+        <ColorField label="Text colour" value={color} onChange={recolor} />
+      ) : (
+        <TypeFields
+          value={{ ...emphasisStyle, color }}
+          set={({ color, ...patch }) =>
+            color
+              ? recolor(color)
+              : edit(
+                  (p) => editEmphasis(p, patch),
+                  "emphasis" + Object.keys(patch),
+                )
+          }
+        />
+      )}
+    </Group>
+  );
+}
+
+function SectionGroup(props: {
+  title: string;
+  id: SectionKey;
+  post: Post;
+  edit: Edit;
+  defaults: Design;
+}) {
+  const { title, id, post, edit, defaults } = props,
+    s = post.styles[id];
+  const set = (patch: Partial<typeof s>) =>
+    edit((p) => editSection(p, id, patch), id + Object.keys(patch));
+  return (
+    <Group
+      title={title}
+      onReset={() => edit((p) => resetSection(p, id, defaults))}
+    >
+      <TypeFields value={s} set={set} />
       <NumberField
         label="Line height"
         step={0.01}
@@ -310,6 +358,7 @@ export function StylePanel(props: Props) {
       <SectionGroup title="Headline" id="title" {...section} />
       <SectionGroup title="Introduction" id="intro" {...section} />
       <SectionGroup title="Body" id="body" {...section} />
+      <EmphasisGroup {...section} />
       <SectionGroup title="Closing line" id="closing" {...section} />
       <SectionGroup title="Signature" id="handle" {...section} />
       <Group

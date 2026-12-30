@@ -79,15 +79,17 @@ const faces = await page.evaluate(async () => {
   const c = document.createElement("canvas").getContext("2d");
   const width = (f) => ((c.font = f), c.measureText("Hamburgefonstiv 2027").width);
   const same = [];
-  for (const f of all)
+  for (const f of all) {
+    const face = `${f.style} ${f.weight.split(" ").at(-1)} 50px`;
     if (
-      width(`${f.style} ${f.weight} 50px "${f.family.replace(/["']/g, "")}", monospace`) ===
-      width(`${f.style} ${f.weight} 50px monospace`)
+      width(`${face} "${f.family.replace(/["']/g, "")}", monospace`) ===
+      width(`${face} monospace`)
     )
       same.push(f.family + f.weight + f.style);
+  }
   return { count: all.filter((f) => f.status === "loaded").length, same };
 });
-assert.deepEqual(faces, { count: 112, same: [] });
+assert.deepEqual(faces, { count: 138, same: [] });
 
 // The original example: chosen sizes kept, one line per question.
 assert.equal(await info(page), "1080 × 1350 px");
@@ -96,6 +98,7 @@ const png = await download(page, () => page.click("text=Export PNG"));
 assert.equal(png.readUInt32BE(16), 1080);
 assert.equal(png.readUInt32BE(20), 1350);
 assert.equal(await difference(page, shown, asUrl(png)), 0);
+await checkApproved(page, shown);
 await page.reload();
 await ready(page);
 assert.equal(await difference(page, shown, await preview(page)), 0);
@@ -108,6 +111,8 @@ const separate = Promise.all([
   checkLongWords(),
   checkContrast(),
   checkOldDraft(),
+  checkEmphasis(),
+  checkOpticalSize(),
 ]);
 const items = [
   { title: post.title, intro: post.intro, body: post.body, closing: post.closing },
@@ -154,6 +159,7 @@ await page.click("[aria-label=Redo]");
 assert.equal((await draft(page)).styles.body.size, 44);
 await body.getByLabel("Text colour HEX").fill("#AA0000");
 assert.equal((await draft(page)).styles.body.color, "#AA0000");
+await page.getByLabel("Link font families").check();
 await body.getByLabel("Font family").selectOption("Playfair Display");
 await ready(page);
 now = await draft(page);
@@ -161,6 +167,7 @@ assert.equal(now.styles.title.font, "Playfair Display");
 assert.equal(now.styles.handle.font, "DM Sans");
 await page.getByLabel("Link font families").uncheck();
 await body.getByLabel("Font family").selectOption("Inter");
+await ready(page);
 now = await draft(page);
 assert.equal(now.styles.body.font + now.styles.title.font, "InterPlayfair Display");
 await body.locator("button:has-text('Reset body')").click();
@@ -298,6 +305,7 @@ async function checkOldDraft() {
   old.background = "#FAF4E9";
   delete old.intro;
   delete old.offsetY;
+  delete old.emphasisStyle;
   const page = await open({ "nigute-studio-v2": old });
   const now = await draft(page);
   assert.equal(now.intro, "");
@@ -305,9 +313,152 @@ async function checkOldDraft() {
   assert.equal(now.offsetY, 0);
   assert.equal(now.background, "#FAF4E9");
   assert.deepEqual(now.styles.body, styles.body);
+  assert.equal(now.emphasisStyle.inherit, true);
+}
+/**
+ * The approved design. Its highlighter was drawn for the older Lora headline,
+ * 5.4px wider, so only the stroke's right-hand tip may differ.
+ */
+async function checkApproved(page, shown) {
+  const approved = asUrl(await readFile(new URL("fixtures/approved-paper.png", import.meta.url)));
+  const result = await page.evaluate(
+    async (sources) => {
+      const [x, y] = await Promise.all(
+        sources.map(async (src) => {
+          const i = new Image();
+          i.src = src;
+          await i.decode();
+          const c = new OffscreenCanvas(1080, 1350).getContext("2d");
+          c.drawImage(i, 0, 0);
+          return c.getImageData(0, 0, 1080, 1350).data;
+        }),
+      );
+      let tip = 0,
+        elsewhere = 0;
+      for (let i = 0; i < x.length; i += 4) {
+        if (x[i] === y[i] && x[i + 1] === y[i + 1] && x[i + 2] === y[i + 2]) continue;
+        const px = (i / 4) % 1080,
+          py = Math.floor(i / 4 / 1080);
+        if (px >= 800 && px < 935 && py >= 275 && py < 390) tip++;
+        else elsewhere++;
+      }
+      return { tip, elsewhere };
+    },
+    [shown, approved],
+  );
+  assert.equal(result.elsewhere, 0, "differs from the approved image");
+  assert(result.tip < 1500, `highlighter tip: ${result.tip} pixels`);
+}
+async function checkEmphasis() {
+  const page = await open();
+  const original = await preview(page);
+  await tab(page, "Style");
+  const em = group(page, "Emphasis"),
+    headline = group(page, "Headline"),
+    templates = group(page, "Templates");
+  for (const g of [em, headline, templates]) await g.locator("summary").click();
+  const weights = (g) => g.getByLabel("Font weight").locator("option").evaluateAll((o) => o.map((x) => +x.value));
+
+  // Only real weights and styles are offered.
+  assert.deepEqual(await weights(headline), [400, 500, 600, 700, 800, 900]);
+  assert.equal(await headline.getByLabel("Italic").count(), 0);
+  await headline.getByLabel("Font family").selectOption("Lora");
+  await ready(page);
+  assert.deepEqual(await weights(headline), [400, 500, 600, 700]);
+  assert.equal(await headline.getByLabel("Italic").count(), 1);
+  assert.equal((await draft(page)).styles.title.weight, 700);
+  await headline.getByLabel("Font family").selectOption("Merriweather Display");
+  await headline.getByLabel("Font weight").selectOption("900");
+  await ready(page);
+  assert.equal(await difference(page, original, await preview(page)), 0);
+
+  // Every control changes emphasis alone.
+  const before = await draft(page);
+  await em.getByLabel("Font size (px)", { exact: true }).fill("66");
+  await em.getByLabel("Letter spacing (px)", { exact: true }).fill("-1.8");
+  let now = await draft(page);
+  assert.equal(now.emphasisStyle.size, 66);
+  assert.equal(now.emphasisStyle.letterSpacing, -1.8);
+  assert.deepEqual(now.styles, before.styles);
+  await em.getByLabel("Font weight").selectOption("900");
+  await em.getByLabel("Italic").uncheck();
+  await em.getByLabel("Text colour HEX").fill("#AA0000");
+  await em.getByLabel("Font family").selectOption("Playfair Display");
+  await ready(page);
+  now = await draft(page);
+  assert.deepEqual(now.emphasisStyle, {
+    inherit: false, font: "Playfair Display", size: 66, weight: 700, italic: false, letterSpacing: -1.8,
+  });
+  assert.equal(now.emphasis, "#AA0000");
+  assert.deepEqual(now.styles, before.styles);
+
+  // Undo, redo, templates and a reload keep it exactly.
+  const styled = await preview(page);
+  await page.click("[aria-label=Undo]");
+  await ready(page);
+  assert.equal((await draft(page)).emphasisStyle.font, "Source Serif 4");
+  await page.click("[aria-label=Redo]");
+  await ready(page);
+  assert.equal(await difference(page, styled, await preview(page)), 0);
+  await page.click("button:has-text('Duplicate')");
+  const select = templates.locator("select"),
+    copy = await select.inputValue();
+  await select.selectOption("paper");
+  await ready(page);
+  assert.equal(await difference(page, original, await preview(page)), 0);
+  await page.reload();
+  await ready(page);
+  await tab(page, "Style");
+  await templates.locator("summary").click();
+  await select.selectOption(copy);
+  await ready(page);
+  assert.equal(await difference(page, styled, await preview(page)), 0);
+  const png = await download(page, () => page.click("text=Export PNG"));
+  assert.equal(await difference(page, styled, asUrl(png)), 0);
+  await select.selectOption("paper");
+  await ready(page);
+
+  // Inheriting follows the body; reset restores the approved look.
+  await em.locator("summary").click();
+  await em.getByLabel("Inherit typography from body").check();
+  await ready(page);
+  assert.equal(await em.getByLabel("Font family").count(), 0);
+  assert.notEqual(await preview(page), original);
+  await em.locator("button:has-text('Reset emphasis')").click();
+  await ready(page);
+  assert.equal(await difference(page, original, await preview(page)), 0);
+}
+/** Merriweather Display draws at its automatic optical size; italics are real. */
+async function checkOpticalSize() {
+  const page = await open();
+  const result = await page.evaluate(async () => {
+    await Promise.all([...document.fonts].map((f) => f.load()));
+    const c = document.createElement("canvas").getContext("2d");
+    c.textRendering = "geometricPrecision";
+    const canvas = (font, text) => ((c.font = font), c.measureText(text).width);
+    const el = document.body.appendChild(document.createElement("span"));
+    const text = "Before 2027 begins,";
+    el.textContent = text;
+    el.style.cssText =
+      'position:absolute;white-space:pre;letter-spacing:0;text-rendering:geometricPrecision;font:900 88px "Merriweather Display"';
+    const dom = (opsz) => {
+      el.style.fontVariationSettings = `"opsz" ${opsz}`;
+      return el.getBoundingClientRect().width;
+    };
+    const drawn = canvas('900 88px "Merriweather Display"', text);
+    // A faked italic keeps the upright's widths; a real one has its own.
+    const slant = (style) => canvas(`${style} 700 100px "Source Serif 4"`, "continue");
+    return {
+      own: Math.abs(drawn - dom(88)),
+      display: Math.abs(drawn - dom(144)),
+      italic: Math.abs(slant("italic") - slant("normal")),
+    };
+  });
+  assert(result.own < 0.1, "optical size should follow the font size");
+  assert(result.display > 10 && result.italic > 5);
 }
 await separate;
 
 assert.deepEqual(errors, []);
 await browser.close();
-console.log("Passed browser tests: fonts, export, batch, controls, templates, smart-fit, overflow, long words, contrast, migration");
+console.log("Passed browser tests: fonts, export, batch, controls, templates, smart-fit, overflow, long words, contrast, migration, approved design, emphasis, optical size");

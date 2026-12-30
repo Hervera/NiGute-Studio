@@ -1,4 +1,6 @@
 // The post model: what is saved, what templates contain and how links behave.
+import { fitFace, weightNames } from "./font-list.ts";
+
 export type SectionKey = "title" | "intro" | "body" | "closing" | "handle";
 export type Align = "left" | "center" | "right";
 export type SectionStyle = {
@@ -12,6 +14,14 @@ export type SectionStyle = {
   align: Align;
   before: number;
   after: number;
+};
+/** Type for *emphasised* words; sizes are those used within the body. */
+export type EmphasisStyle = Pick<
+  SectionStyle,
+  "font" | "size" | "weight" | "italic" | "letterSpacing"
+> & {
+  /** Follow the surrounding text, in bold italic, and ignore the rest. */
+  inherit: boolean;
 };
 export type Marker = {
   on: boolean;
@@ -27,7 +37,9 @@ export type Marker = {
 };
 export type Design = {
   styles: Record<SectionKey, SectionStyle>;
+  /** Emphasis colour. */
   emphasis: string;
+  emphasisStyle: EmphasisStyle;
   marker: Marker;
   background: string;
   texture: { on: boolean; intensity: number };
@@ -142,7 +154,8 @@ export function withTheme<T extends Design>(design: T, theme: Theme): T {
     },
   };
 }
-export function themeDesign(theme: Theme): Design {
+/** One family throughout; also the starting point for version 1 drafts. */
+function classicDesign(theme: Theme): Design {
   return withTheme(
     {
       styles: {
@@ -184,6 +197,14 @@ export function themeDesign(theme: Theme): Design {
         },
       },
       emphasis: "",
+      emphasisStyle: {
+        inherit: true,
+        font: "Lora",
+        size: 60,
+        weight: 700,
+        italic: true,
+        letterSpacing: -1,
+      },
       marker: {
         on: true,
         color: "",
@@ -205,6 +226,43 @@ export function themeDesign(theme: Theme): Design {
     theme,
   );
 }
+export function themeDesign(theme: Theme): Design {
+  const design = classicDesign(theme);
+  if (theme.id !== "paper") return design;
+  const { title, closing } = design.styles;
+  return {
+    ...design,
+    styles: {
+      ...design.styles,
+      title: {
+        ...title,
+        font: "Merriweather Display",
+        weight: 900,
+        letterSpacing: -0.8,
+        before: 1,
+        after: 21,
+      },
+      closing: {
+        ...closing,
+        font: "Source Serif 4",
+        size: 69,
+        letterSpacing: -2.9,
+        lineHeight: 1.21,
+        after: 1,
+      },
+    },
+    emphasisStyle: {
+      inherit: false,
+      font: "Source Serif 4",
+      size: 60,
+      weight: 700,
+      italic: true,
+      letterSpacing: -1.6,
+    },
+    // Linking would replace this mix with a single family.
+    linkFonts: false,
+  };
+}
 export const initial: Post = {
   ...themeDesign(themes[0]),
   title: "Before 2027 begins,",
@@ -224,19 +282,22 @@ export function editSection<T extends Design>(
 ): T {
   const styles = {
     ...design.styles,
-    [key]: { ...design.styles[key], ...patch },
+    [key]: fitFace({ ...design.styles[key], ...patch }),
   };
   if (linkedKeys.includes(key))
     for (const other of linkedKeys) {
       if (other === key) continue;
       if (design.linkFonts && patch.font !== undefined)
-        styles[other] = { ...styles[other], font: patch.font };
+        styles[other] = fitFace({ ...styles[other], font: patch.font });
       if (design.linkSizes && patch.size !== undefined)
         styles[other] = { ...styles[other], size: patch.size };
     }
   return { ...design, styles };
 }
-/** Restores one section, leaving a shared (linked) text size as it is. */
+/**
+ * Restores one section, leaving a shared (linked) text size as it is. A
+ * template that mixes fonts also ends font linking, so siblings keep theirs.
+ */
 export function resetSection<T extends Design>(
   design: T,
   key: SectionKey,
@@ -245,7 +306,41 @@ export function resetSection<T extends Design>(
   const patch = { ...defaults.styles[key] };
   if (design.linkSizes && linkedKeys.includes(key))
     patch.size = design.styles[key].size;
-  return editSection(design, key, patch);
+  const linkFonts =
+    design.linkFonts && (defaults.linkFonts || !linkedKeys.includes(key));
+  return editSection({ ...design, linkFonts }, key, patch);
+}
+/** How emphasised words look inside a section. */
+export function emphasisIn(design: Design, key: SectionKey): SectionStyle {
+  const s = design.styles[key],
+    { inherit, ...own } = design.emphasisStyle;
+  if (inherit)
+    return fitFace({ ...s, weight: Math.max(700, s.weight), italic: true });
+  // Outside the body, emphasis keeps its proportion to the text around it.
+  const ratio = s.size / design.styles.body.size;
+  return {
+    ...s,
+    ...own,
+    size: own.size * ratio,
+    letterSpacing: own.letterSpacing * ratio,
+  };
+}
+export function editEmphasis<T extends Design>(
+  design: T,
+  patch: Partial<EmphasisStyle>,
+): T {
+  return {
+    ...design,
+    emphasisStyle: fitFace({ ...design.emphasisStyle, ...patch }),
+  };
+}
+/** Turning inheritance off starts from the look it had, so nothing jumps. */
+export function setEmphasisInherit<T extends Design>(design: T, on: boolean): T {
+  if (on) return editEmphasis(design, { inherit: true });
+  const { font, size, weight, italic, letterSpacing } = emphasisIn(design, "body");
+  return editEmphasis(design, {
+    inherit: false, font, size, weight, italic, letterSpacing,
+  });
 }
 export function setLinkFonts<T extends Design>(design: T, on: boolean): T {
   const next = { ...design, linkFonts: on };
@@ -302,6 +397,11 @@ export const limits = {
   intensity: [0, 100],
 } as const satisfies Record<string, readonly [number, number]>;
 
+const family = (v: unknown, fallback: string) =>
+  str(v, fallback).replace(/["\\;]/g, "") || fallback;
+const weightOf = (v: unknown, fallback: number) =>
+  typeof v === "number" && Object.hasOwn(weightNames, v) ? v : fallback;
+
 /** Fills gaps and clamps bad values so any stored design is safe to render. */
 export function normalizeDesign(value: unknown, d: Design): Design {
   const v = obj(value),
@@ -310,12 +410,10 @@ export function normalizeDesign(value: unknown, d: Design): Design {
     t = obj(v.texture);
   const section = (key: SectionKey, f = d.styles[key]): SectionStyle => {
     const s = obj(styles[key]);
-    return {
-      font: str(s.font, f.font).replace(/["\\;]/g, "") || f.font,
+    return fitFace({
+      font: family(s.font, f.font),
       size: num(s.size, f.size, ...limits.size),
-      weight: [400, 500, 600, 700].includes(s.weight as number)
-        ? (s.weight as number)
-        : f.weight,
+      weight: weightOf(s.weight, f.weight),
       italic: bool(s.italic, f.italic),
       color: hex(s.color, f.color),
       letterSpacing: num(s.letterSpacing, f.letterSpacing, ...limits.letterSpacing),
@@ -325,9 +423,12 @@ export function normalizeDesign(value: unknown, d: Design): Design {
         : f.align,
       before: num(s.before, f.before, ...limits.space),
       after: num(s.after, f.after, ...limits.space),
-    };
+    });
   };
   const body = section("body");
+  // Designs saved before emphasis had its own type followed the body.
+  const e = obj(v.emphasisStyle),
+    own = v.emphasisStyle ? d.emphasisStyle : { ...body, weight: 700, italic: true };
   return {
     styles: {
       title: section("title"),
@@ -344,6 +445,14 @@ export function normalizeDesign(value: unknown, d: Design): Design {
       handle: section("handle"),
     },
     emphasis: hex(v.emphasis, d.emphasis),
+    emphasisStyle: fitFace({
+      inherit: v.emphasisStyle ? bool(e.inherit, d.emphasisStyle.inherit) : true,
+      font: family(e.font, own.font),
+      size: num(e.size, own.size, ...limits.size),
+      weight: weightOf(e.weight, own.weight),
+      italic: bool(e.italic, own.italic),
+      letterSpacing: num(e.letterSpacing, own.letterSpacing, ...limits.letterSpacing),
+    }),
     marker: {
       on: bool(m.on, d.marker.on),
       color: hex(m.color, d.marker.color),
@@ -397,13 +506,14 @@ export function normalizePost(value: unknown): Post {
 export function migrateV1(value: unknown): Post {
   const v = obj(value),
     theme = themes[v.theme as number] ?? themes[0];
+  // The mixed Paper fonts are tuned for each other, not for a chosen family.
+  const chosen = typeof v.font === "string" && v.font !== "Georgia";
   let post: Post = {
-    ...themeDesign(theme),
+    ...(chosen ? classicDesign(theme) : themeDesign(theme)),
     ...content(v),
     template: theme.id,
   };
-  if (typeof v.font === "string" && v.font !== "Georgia")
-    post = editSection(post, "title", { font: v.font });
+  if (chosen) post = editSection(post, "title", { font: v.font as string });
   if (typeof v.size === "number" && v.size !== 60) {
     const size = num(v.size, 60, 30, 90);
     for (const [key, ratio] of [
@@ -414,6 +524,7 @@ export function migrateV1(value: unknown): Post {
       ["handle", 0.58],
     ] as const)
       post = editSection(post, key, { size: Math.round(size * ratio) });
+    post = editEmphasis(post, { size });
   }
   if (v.center === true)
     for (const key of sectionKeys)

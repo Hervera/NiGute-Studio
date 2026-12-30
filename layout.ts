@@ -1,6 +1,7 @@
+import { fontSpec } from "./fonts.ts";
 import { tokenize, verticalMetrics } from "./measure.ts";
 import type { Fragment, Measurer, Token } from "./measure.ts";
-import { linkedKeys, sectionKeys, WIDTH } from "./post.ts";
+import { emphasisIn, linkedKeys, sectionKeys, WIDTH } from "./post.ts";
 import type { Post, SectionKey } from "./post.ts";
 
 export type PlacedFragment = Fragment & { x: number };
@@ -104,8 +105,10 @@ const px = (n: number) => Math.round(n * 10) / 10;
 export function layoutPost(c: Measurer, post: Post): Layout {
   const maxWidth = WIDTH - post.padX * 2;
   const tokens = (key: SectionKey, text: string, scale: number) => {
-    const style = post.styles[key];
-    return tokenize(c, text, style, px(style.size * scale), maxWidth);
+    const [style, emphasis] = [post.styles[key], emphasisIn(post, key)].map(
+      (s) => ({ ...s, size: px(s.size * scale) }),
+    );
+    return tokenize(c, text, style, emphasis, maxWidth);
   };
 
   function compose(scales: Scales, spaceScale: number): Layout {
@@ -116,7 +119,9 @@ export function layoutPost(c: Measurer, post: Post): Layout {
       if (!text) continue;
       const style = post.styles[key],
         size = px(style.size * scales[key]),
-        lineHeight = size * style.lineHeight;
+        lineHeight = size * style.lineHeight,
+        // The section's own font, so emphasis never moves a baseline.
+        { ascent, descent } = verticalMetrics(c, fontSpec(style, size), size);
       y += style.before * spaceScale;
       for (const source of text.split("\n")) {
         if (!source.trim()) {
@@ -129,8 +134,7 @@ export function layoutPost(c: Measurer, post: Post): Layout {
         );
         for (const row of rows) {
           const parts = row.flatMap((t) => t.parts),
-            { ascent, descent } = verticalMetrics(c, parts[0].font, size),
-            width = widthOf(row) - style.letterSpacing,
+            width = widthOf(row) - parts.at(-1)!.spacing,
             free = WIDTH - post.padX * 2 - width;
           const left =
             post.padX +

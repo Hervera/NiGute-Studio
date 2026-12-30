@@ -1,4 +1,5 @@
 import { rgb } from "./noise.ts";
+import { emphasisIn } from "./post.ts";
 import type { Post, SectionStyle } from "./post.ts";
 
 const DARK = "#171717",
@@ -44,8 +45,9 @@ export function inlineInk(post: Post, s: SectionStyle): HighlightInk {
 export function headlineInk(post: Post, em: boolean): HighlightInk {
   const s = post.styles.title,
     back = highlightBackdrop(post),
-    ok = (color: string) => contrast(rgb(color), back) >= required(s);
-  return em && ok(post.emphasis)
+    ok = (color: string, style = s) =>
+      contrast(rgb(color), back) >= required(style);
+  return em && ok(post.emphasis, emphasisIn(post, "title"))
     ? { color: post.emphasis, readable: true }
     : { color: s.color, readable: ok(s.color) };
 }
