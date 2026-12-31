@@ -1,5 +1,11 @@
 // The template registry. A kind says which content a design draws and in what
 // order; the layout, rendering and controls are shared by all of them.
+import {
+  boldKind,
+  discoveryKind,
+  minimalKind,
+  simpleTemplates,
+} from "./designs-simple.ts";
 import { platformIds } from "./platforms.ts";
 import type { PlatformId } from "./platforms.ts";
 import { contentOf, initial, noContent, themeDesign, themes, withTheme } from "./post.ts";
@@ -43,6 +49,9 @@ export const kinds: Partial<Record<Kind, KindInfo>> = {
     },
     schemes: themes,
   },
+  minimal: minimalKind,
+  bold: boldKind,
+  discovery: discoveryKind,
 };
 export const kindOf = (design: Pick<Design, "kind">) => kinds[design.kind]!;
 
@@ -78,6 +87,7 @@ export const templates: TemplateInfo[] = [
   classic(themes[1], "Deep teal with lime accents. Calm and unmistakably NiGute.", ["Inspirational"]),
   classic(themes[2], "Soft blush with berry accents, for gentle personal posts.", ["Inspirational"]),
   classic(themes[3], "Navy with light blue accents, for quiet evening thoughts.", ["Inspirational"]),
+  ...simpleTemplates,
 ];
 export function templateFor(id: string): TemplateInfo {
   return templates.find((t) => t.id === id) ?? templates[0];
