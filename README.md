@@ -1,8 +1,34 @@
 # NiGute Post Studio
 
-Open NiGute.html in a desktop browser. No installation or network required. The draft stays in local storage when supported. Nine font families are bundled in the file; Georgia and the other device fonts depend on your computer.
+Open NiGute.html in a desktop browser. No installation or network required. The draft stays in local storage when supported. Eleven font families are bundled in the file; Georgia and the other device fonts depend on your computer.
 
-Edit the first example or choose New. Select body text and choose Emphasis or Highlight. Select the same inner text again to remove formatting. Use *emphasis* and ==highlight== on individual lines without nesting. Restore example resets everything. Batch accepts 1–50 objects with body and optional title, intro, closing, handle. Download sample JSON inside Batch. All images use the current theme and format.
+Edit the first example or choose New. Select body text and choose Emphasis or Highlight. Select the same inner text again to remove formatting. Use *emphasis* and ==highlight== on individual lines without nesting. Restore example resets everything.
+
+## Templates
+
+Templates opens the gallery: search, filter, star, preview with the example or your own text, and apply. Applying a template changes the look and keeps your words. Fields the new template does not show are listed under the editor and return when you switch back. Example text is used only when you choose Use with example text. Duplicate, rename and delete your own templates there too. The buttons under the preview change only the colours.
+
+- Paper, Lagoon, Blush, Midnight: the original designs, unchanged
+- Minimal: plain text with an optional author header
+- Midnight Bold: large type for 5–30 words
+- Discovery: a category label and one fact
+- Notebook: ruled page with checklists, bullets or numbers
+- Editorial: magazine type for stories and quotations
+- Numbers: one to four statistics in four arrangements
+
+In the body and in the main field of the newer templates, [lime:words], [teal:words], [white:words] and [charcoal:words] colour a phrase and \_\_words\_\_ draws an underline by hand. The buttons above the field add both.
+
+## Platforms and signatures
+
+Pick a platform above the preview; it is separate from the template. Stories and TikTok can show guides for the areas each app covers. The guides are adjustable approximations, sit above the preview and are never exported. Fit content within safe areas moves and fits the text to clear them.
+
+The signature follows the platform until you type your own. Set the saved ones, your display name and your logo under Style, Brand and signatures. No logo is included, so nothing is drawn in its place until you upload one.
+
+## Batch
+
+Batch accepts 1–50 objects. The original templates need a body; the others need any text they show. Fields: title, intro, body, closing, handle, category, author, source, date, pageNumber, before, after, items (text, or {"text", "done"}) and statistics ({"prefix", "value", "suffix", "label", "detail"}). Fields you leave out stay empty. Download a sample for the current template inside Batch. All images use the current style and format.
+
+## Style
 
 The Style tab sets font, size, weight, colour, spacing and alignment separately for the headline, introduction, body, closing line and signature. Emphasis has its own font, size, weight, italic, letter spacing and colour, or can inherit its typography from the body. Only weights and styles a font really has are offered. Smart-fit slightly reduces text to avoid stray words and shrinks long posts to fit; turn it off to keep your exact sizes. Save your own templates under Templates. Undo with Ctrl/Cmd+Z.
 
@@ -10,13 +36,21 @@ The Style tab sets font, size, weight, colour, spacing and alignment separately 
 
 Use Node 24+ and npm install, then npm run build. Open NiGute.html. Run npm run dev to rebuild when files change and refresh the page manually. npm test checks the built script, mock canvas layouts and ZIP creation.
 
-npm run test:browser drives the built file in an installed Google Chrome. Build first.
+npm run test:browser drives the built file in an installed Google Chrome. npm run examples exports examples/ the same way. Build first.
+
+To add a template, describe its fields and order as a kind in templates.ts, then its design and example in a designs file. Layout, drawing, the editor, batch and the gallery follow from that.
 
 - main.tsx, style-panel.tsx, controls.tsx, style.css: the React editor
-- post.ts: post model, templates, linked settings, draft migration
+- content-panel.tsx, gallery.tsx, platform-bar.tsx: content fields, template gallery, formats and safe areas
+- post.ts: post model, the original designs, linked settings
+- templates.ts, design-kit.ts, designs-simple.ts, designs-rich.ts: template registry and the newer designs
+- normalize.ts: validation of stored posts, draft migration
+- content.ts: which text a post draws; batch.ts: batch entries
+- platforms.ts, kit.ts: formats and safe areas; signatures and logo
 - font-list.ts: the fonts, and the weights and styles each one really has
 - fonts.ts, measure.ts, layout.ts: font loading, text measurement, wrapping and smart-fit
 - texture.ts, highlight.ts, noise.ts: seeded paper and highlighter rendering
+- decor.ts: rules, hand-drawn marks, icons, logo
 - contrast.ts: highlighted text legibility
 - render.ts: paints a post for the preview, PNG and batch
 - storage.ts, history.ts: local storage, undo and redo
