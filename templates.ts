@@ -1,6 +1,12 @@
 // The template registry. A kind says which content a design draws and in what
 // order; the layout, rendering and controls are shared by all of them.
 import {
+  editorialKind,
+  notebookKind,
+  numbersKind,
+  richTemplates,
+} from "./designs-rich.ts";
+import {
   boldKind,
   discoveryKind,
   minimalKind,
@@ -38,7 +44,7 @@ export type KindInfo = {
   /** The number of words the design reads best with. */
   words?: [number, number];
 };
-export const kinds: Partial<Record<Kind, KindInfo>> = {
+export const kinds: Record<Kind, KindInfo> = {
   classic: {
     flow: ["title", "intro", "body", "closing", "handle"],
     fields: {
@@ -52,8 +58,11 @@ export const kinds: Partial<Record<Kind, KindInfo>> = {
   minimal: minimalKind,
   bold: boldKind,
   discovery: discoveryKind,
+  notebook: notebookKind,
+  editorial: editorialKind,
+  numbers: numbersKind,
 };
-export const kindOf = (design: Pick<Design, "kind">) => kinds[design.kind]!;
+export const kindOf = (design: Pick<Design, "kind">) => kinds[design.kind];
 
 export const categories = [
   "Educational",
@@ -88,6 +97,7 @@ export const templates: TemplateInfo[] = [
   classic(themes[2], "Soft blush with berry accents, for gentle personal posts.", ["Inspirational"]),
   classic(themes[3], "Navy with light blue accents, for quiet evening thoughts.", ["Inspirational"]),
   ...simpleTemplates,
+  ...richTemplates,
 ];
 export function templateFor(id: string): TemplateInfo {
   return templates.find((t) => t.id === id) ?? templates[0];
