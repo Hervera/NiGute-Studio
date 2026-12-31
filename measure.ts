@@ -9,7 +9,33 @@ export type Fragment = {
   spacing: number;
   em: boolean;
   mark: boolean;
+  /** Hand-drawn underline. */
+  under: boolean;
+  /** Overrides the section colour. */
+  color?: string;
 };
+/** Brand colours for [lime:words] in the text. */
+export const inkColors: Record<string, string> = {
+  lime: "#DFFF32",
+  teal: "#007A78",
+  white: "#FFFFFF",
+  charcoal: "#24211E",
+};
+const inkNames = Object.keys(inkColors),
+  UNDER = "\uE000",
+  END = "\uE001",
+  FIRST = 0xe002;
+/**
+ * Swaps complete [colour:words] and __underlined__ pairs for single marks, so
+ * unfinished ones, blanks such as ____ and names like __init__ stay as typed.
+ */
+const markPairs = (line: string) =>
+  line
+    .replace(
+      new RegExp(`\\[(${inkNames.join("|")}):([^\\[\\]]+)\\]`, "g"),
+      (_, name, words) => String.fromCharCode(FIRST + inkNames.indexOf(name)) + words + END,
+    )
+    .replace(/(?<![_\w])__(?![_\s])([^_]*[^_\s])__(?![_\w])/g, `${UNDER}$1${UNDER}`);
 // Keeps emoji and combining accents whole.
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 export const graphemes = (text: string) =>
@@ -55,9 +81,12 @@ export function tokenize(
   const tokens: Token[] = [],
     plain = fontSpec(style, style.size),
     strong = fontSpec(emphasis, emphasis.size);
-  let mode = "";
-  const add = (text: string) => {
-    const space = !text.trim(),
+  let mode = "",
+    under = false,
+    color: string | undefined;
+  const add = (typed: string) => {
+    const text = style.uppercase ? typed.toLocaleUpperCase() : typed,
+      space = !text.trim(),
       em = mode === "*",
       font = em ? strong : plain,
       spacing = (em ? emphasis : style).letterSpacing,
@@ -69,6 +98,8 @@ export function tokenize(
       spacing,
       em,
       mark: mode === "==",
+      under,
+      color,
     };
     const last = tokens.at(-1);
     // Text touching the previous word, such as the comma in "*stop*,".
@@ -77,7 +108,15 @@ export function tokenize(
       last.width += width;
     } else tokens.push({ space, width, parts: [part] });
   };
-  for (const run of line.split(/(\*|==)/)) {
+  for (const run of markPairs(line).split(/(\*|==|[\uE000-\uE005])/)) {
+    if (run === UNDER) {
+      under = !under;
+      continue;
+    }
+    if (run >= END && run <= "\uE005" && run.length === 1) {
+      color = inkColors[inkNames[run.charCodeAt(0) - FIRST]];
+      continue;
+    }
     if (run === "*" || run === "==") {
       mode = mode === run ? "" : run;
       continue;

@@ -12,9 +12,6 @@ import {
   editSection,
   emphasisIn,
   initial,
-  migrateV1,
-  normalizeDesign,
-  normalizePost,
   resetSection,
   setEmphasisInherit,
   setLinkFonts,
@@ -23,6 +20,7 @@ import {
   themeDesign,
   themes,
 } from "./post.ts";
+import { migrateV1, normalizeDesign, normalizePost } from "./normalize.ts";
 import JSZip from "jszip/dist/jszip.min.js";
 import { readFileSync } from "node:fs";
 const html = readFileSync("NiGute.html", "utf8");
@@ -229,7 +227,7 @@ assert(lowest.lines.at(-1).baseline < 1080 - 80);
 assert.deepEqual(rows(layoutPost(ctx, initial), "intro"), [initial.intro]);
 const introOnly = editSection(free, "intro", { size: 40, weight: 700 });
 assert.deepEqual(introOnly.styles.body, initial.styles.body);
-const { intro, offsetY, ...saved } = {
+const { intro, offsetY, kind, ...saved } = {
   ...plainPost,
   body: "First paragraph\n\nSecond",
 };
@@ -285,7 +283,7 @@ for (const [font, { weights, italic }] of Object.entries(bundled)) {
 const black = editSection(initial, "title", { font: "Merriweather Display", weight: 900 });
 assert.equal(normalizePost(JSON.parse(JSON.stringify(black))).styles.title.weight, 900);
 assert.equal(normalizePost({ ...black, styles: { title: { font: "Lora", weight: 900 } } }).styles.title.weight, 700);
-assert.equal(editSection(black, "title", { font: "Inter" }).styles.title.weight, 700);
+assert.equal(editSection(black, "title", { font: "DM Sans" }).styles.title.weight, 700);
 assert(!editSection(initial, "closing", { font: "Merriweather Display" }).styles.closing.italic);
 assert.deepEqual(facesOf("Georgia").weights, [400, 700]);
 assert.equal(facesOf("constructor").weights.length, 4);
@@ -322,7 +320,7 @@ assert.equal(
 );
 assert.equal(face(emphasisIn(setEmphasisInherit(follows, false), "body")), "Lora|60|700|true|-1");
 // Designs saved before emphasis had its own type keep following their body.
-const { emphasisStyle, ...before } = designOf(classic);
+const { emphasisStyle, kind: _, decor, ...before } = designOf(classic);
 const kept = normalizeDesign(before, themeDesign(themes[0]));
 assert(kept.emphasisStyle.inherit && kept.linkFonts);
 assert.deepEqual(kept.styles, classic.styles);

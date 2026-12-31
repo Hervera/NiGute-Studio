@@ -1,17 +1,15 @@
-import {
-  initial,
-  migrateV1,
-  normalizeDesign,
-  normalizePost,
-  themeDesign,
-  themes,
-} from "./post.ts";
+import { normalizeKit } from "./kit.ts";
+import type { Kit } from "./kit.ts";
+import { migrateV1, normalizeDesign, normalizePost } from "./normalize.ts";
+import { initial, themeDesign, themes } from "./post.ts";
 import type { Post, Template } from "./post.ts";
 
 const DRAFT = "nigute-studio-v2",
   // Read once for migration and never written, so the old draft stays intact.
   DRAFT_V1 = "nigute-studio-v1",
-  TEMPLATES = "nigute-studio-templates";
+  TEMPLATES = "nigute-studio-templates",
+  FAVOURITES = "nigute-studio-favourites",
+  KIT = "nigute-studio-kit";
 
 function read(key: string): unknown {
   try {
@@ -47,3 +45,10 @@ export function loadTemplates(): Template[] {
     }));
 }
 export const saveTemplates = (list: Template[]) => write(TEMPLATES, list);
+export function loadFavourites(): string[] {
+  const list = read(FAVOURITES);
+  return Array.isArray(list) ? list.filter((id) => typeof id === "string") : [];
+}
+export const saveFavourites = (ids: string[]) => write(FAVOURITES, ids);
+export const loadKit = () => normalizeKit(read(KIT));
+export const saveKit = (kit: Kit) => write(KIT, kit);

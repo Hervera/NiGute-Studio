@@ -1,5 +1,8 @@
 // Which weights and styles really exist, so none is ever faked by the browser.
-type Faces = { weights: number[]; italic: boolean };
+type Faces = {
+  weights: number[];
+  italic: boolean;
+};
 const standard: Faces = { weights: [400, 500, 600, 700], italic: true },
   heavy = [...standard.weights, 800, 900];
 
@@ -12,8 +15,10 @@ export const bundled: Record<string, Faces> = {
   // The same design with its optical size axis: finer detail at large sizes.
   "Merriweather Display": { weights: heavy, italic: false },
   "Source Serif 4": { weights: heavy, italic: true },
-  Inter: standard,
+  Inter: { weights: [...standard.weights, 800], italic: true },
   "DM Sans": standard,
+  Caveat: { weights: [400, 700], italic: false },
+  "Patrick Hand": { weights: [400], italic: false },
 };
 export const bundledFonts = Object.keys(bundled);
 export const systemFonts = [

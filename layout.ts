@@ -1,8 +1,14 @@
+import { fitFace } from "./font-list.ts";
+import { captionStyle, drawnText, shownItems, shownStats, valueOf } from "./content.ts";
 import { fontSpec } from "./fonts.ts";
+import { defaultKit, logoImage, signature, usernameFor } from "./kit.ts";
 import { tokenize, verticalMetrics } from "./measure.ts";
 import type { Fragment, Measurer, Token } from "./measure.ts";
-import { emphasisIn, linkedKeys, sectionKeys, WIDTH } from "./post.ts";
-import type { Post, SectionKey } from "./post.ts";
+import { safeInsets } from "./platforms.ts";
+import { emphasisIn, linkedKeys, sectionKeys, unitHeight, WIDTH } from "./post.ts";
+import type { Align, IconName, Post, SectionKey, SectionStyle } from "./post.ts";
+import { kindOf } from "./templates.ts";
+import type { Slot } from "./templates.ts";
 
 export type PlacedFragment = Fragment & { x: number };
 export type Line = {
@@ -12,9 +18,24 @@ export type Line = {
   baseline: number;
   size: number;
   parts: PlacedFragment[];
+  /** Replaces the section colour, as on a filled label. */
+  color?: string;
 };
+/** Artwork placed with the text. y is the top, or the baseline of a glyph. */
+export type Shape = { x: number; y: number; color: string; seed?: number } & (
+  | { type: "rule"; width: number; height: number }
+  | { type: "pill"; width: number; height: number }
+  | { type: "glyph"; text: string; font: string }
+  | { type: "check" | "box" | "bullet"; size: number }
+  | { type: "underline"; width: number; size: number }
+  | { type: "icon"; name: IconName | "arrow"; size: number }
+  | { type: "logo"; width: number; height: number; round: boolean }
+);
 export type Layout = {
   lines: Line[];
+  shapes: Shape[];
+  /** Notebook rules: where one falls, and the distance between them. */
+  grid?: { at: number; spacing: number };
   height: number;
   /** Rendered text sizes after smart-fit. */
   sizes: Record<SectionKey, number>;
@@ -28,6 +49,7 @@ type Scales = Record<SectionKey, number>;
 
 const MIN_WRAP_SCALE = 0.88;
 const MIN_BODY_SIZE = 26;
+const SAFE_GAP = 24;
 const words = (line: Token[]) => line.filter((t) => !t.space).length;
 const widthOf = (line: Token[]) => line.reduce((w, t) => w + t.width, 0);
 const isOrphan = (lines: Token[][], maxWidth: number) =>
@@ -93,89 +115,458 @@ function inkBox(c: Measurer, line: Line) {
   }
   return box;
 }
-const same = (n: number): Scales => ({
-  title: n,
-  intro: n,
-  body: n,
-  closing: n,
-  handle: n,
-});
+const same = (n: number) =>
+  Object.fromEntries(sectionKeys.map((k) => [k, n])) as Scales;
 const px = (n: number) => Math.round(n * 10) / 10;
+const alignIn = (align: Align, free: number) =>
+  align === "center" ? free / 2 : align === "right" ? free : 0;
 
-export function layoutPost(c: Measurer, post: Post): Layout {
-  const maxWidth = WIDTH - post.padX * 2;
-  const tokens = (key: SectionKey, text: string, scale: number) => {
-    const [style, emphasis] = [post.styles[key], emphasisIn(post, key)].map(
-      (s) => ({ ...s, size: px(s.size * scale) }),
-    );
-    return tokenize(c, text, style, emphasis, maxWidth);
+/** Where text goes when it does not simply fill the column. */
+type Place = {
+  x?: number;
+  width?: number;
+  align?: Align;
+  /** Replaces the scaled section size. */
+  size?: number;
+  color?: string;
+  style?: Partial<SectionStyle>;
+};
+
+export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
+  const H = unitHeight(post),
+    safe = post.fitSafe
+      ? safeInsets(post.platform, kit.zones)
+      : { top: 0, right: 0, bottom: 0 },
+    clear = (inset: number, pad: number) =>
+      inset ? Math.max(pad, inset + SAFE_GAP) : pad,
+    padTop = clear(safe.top, post.padY),
+    padBottom = clear(safe.bottom, post.padY),
+    left = post.padX,
+    maxWidth = WIDTH - left - clear(safe.right, post.padX);
+  const flow = kindOf(post).flow,
+    sign = signature(post, kit),
+    logo = logoImage(kit),
+    logoRatio = logo ? logo.naturalWidth / logo.naturalHeight : 1,
+    indent = (scale: number) => px(post.styles.items.size * scale) * 1.15;
+
+  const rowsOf = (key: SectionKey, text: string, size: number, width: number, extra?: Partial<SectionStyle>) => {
+    const own = fitFace({ ...post.styles[key], ...extra }),
+      em = emphasisIn(post, key),
+      style = { ...own, size },
+      strong = { ...em, size: px((em.size * size) / own.size) };
+    return wrap(tokenize(c, text, style, strong, width), width);
   };
 
   function compose(scales: Scales, spaceScale: number): Layout {
-    const lines: Line[] = [];
-    let y = 0;
-    for (const key of sectionKeys) {
-      const text = post[key].trim();
-      if (!text) continue;
-      const style = post.styles[key],
-        size = px(style.size * scales[key]),
+    const pitch = post.page.rules ? post.page.spacing * spaceScale : 0;
+    let lines: Line[] = [],
+      shapes: Shape[] = [],
+      y = 0;
+    // On ruled paper every space is a whole number of rules.
+    const space = (n: number) =>
+      pitch ? Math.round((n * spaceScale) / pitch) * pitch : n * spaceScale;
+    const sizeOf = (key: SectionKey) => px(post.styles[key].size * scales[key]);
+
+    function addLine(key: SectionKey, row: Token[], size: number, baseline: number, x: number, width: number, align: Align, color?: string) {
+      const parts = row.flatMap((t) => t.parts),
+        wide = widthOf(row) - parts.at(-1)!.spacing,
+        from = x + alignIn(align, width - wide);
+      let at = from;
+      const line: Line = {
+        section: key,
+        x: from,
+        width: wide,
+        size,
+        baseline,
+        color,
+        parts: parts.map((part) => {
+          const placed = { ...part, x: at };
+          at += part.width;
+          return placed;
+        }),
+      };
+      lines.push(line);
+      line.parts.forEach((part, i) => {
+        if (!part.under || line.parts[i - 1]?.under) return;
+        let end = i;
+        while (line.parts[end + 1]?.under) end++;
+        const last = line.parts[end];
+        shapes.push({
+          type: "underline",
+          x: part.x,
+          y: baseline + size * 0.13,
+          width: last.x + last.width - part.x,
+          size,
+          color: post.decor.color,
+          seed: 200 + lines.length * 8 + i,
+        });
+      });
+      return line;
+    }
+    /** Sets paragraphs from y downwards and moves y past them. */
+    function text(key: SectionKey, value: string, place: Place = {}) {
+      const style = fitFace({ ...post.styles[key], ...place.style }),
+        size = place.size ?? sizeOf(key),
         lineHeight = size * style.lineHeight,
+        x = place.x ?? left,
+        width = place.width ?? maxWidth,
         // The section's own font, so emphasis never moves a baseline.
         { ascent, descent } = verticalMetrics(c, fontSpec(style, size), size);
-      y += style.before * spaceScale;
-      for (const source of text.split("\n")) {
+      for (const source of value.trim().split("\n")) {
         if (!source.trim()) {
-          y += post.paragraphGap * spaceScale;
+          y += pitch || post.paragraphGap * spaceScale;
           continue;
         }
-        const rows = avoidOrphan(
-          wrap(tokens(key, source, scales[key]), maxWidth),
-          maxWidth,
-        );
-        for (const row of rows) {
-          const parts = row.flatMap((t) => t.parts),
-            width = widthOf(row) - parts.at(-1)!.spacing,
-            free = WIDTH - post.padX * 2 - width;
-          const left =
-            post.padX +
-            (style.align === "center"
-              ? free / 2
-              : style.align === "right"
-                ? free
-                : 0);
-          let x = left;
-          lines.push({
-            section: key,
-            x: left,
-            width,
-            size,
-            baseline: y + (lineHeight - ascent - descent) / 2 + ascent,
-            parts: parts.map((part) => {
-              const placed = { ...part, x };
-              x += part.width;
-              return placed;
-            }),
-          });
-          y += lineHeight;
+        for (const row of avoidOrphan(rowsOf(key, source, size, width, place.style), width)) {
+          if (!pitch && post.kind !== "classic") {
+            // Emphasis set larger than its text gets the headroom it needs.
+            const tallest = Math.max(
+              ...row.flatMap((t) => t.parts).map((p) => parseFloat(p.font.match(/[\d.]+px/)![0])),
+            );
+            y += Math.max(0, tallest - size) * 0.75;
+          }
+          let baseline = y + (lineHeight - ascent - descent) / 2 + ascent;
+          if (pitch) {
+            y += Math.max(1, Math.ceil((size * 0.9) / pitch)) * pitch;
+            // Sits just above the rule, as handwriting does.
+            baseline = y - pitch * 0.09;
+          } else y += lineHeight;
+          addLine(key, row, size, baseline, x, width, place.align ?? style.align, place.color);
         }
       }
-      y += style.after * spaceScale;
     }
+    const section = (key: SectionKey, value: string, place?: Place) => {
+      if (!value.trim()) return;
+      y += space(post.styles[key].before);
+      text(key, value, place);
+      y += space(post.styles[key].after);
+    };
+    const art = (size: number, align: Align) => left + alignIn(align, maxWidth - size);
+
+    function category() {
+      if (!post.category.trim()) return;
+      if (!post.decor.pill) return section("category", post.category);
+      const style = post.styles.category,
+        size = sizeOf("category"),
+        padX = size * 0.8,
+        padY = size * 0.32,
+        from = lines.length;
+      y += space(style.before) + padY;
+      text("category", post.category, {
+        x: left + padX,
+        width: maxWidth - padX * 2,
+        color: post.background,
+      });
+      for (const line of lines.slice(from)) {
+        const height = size * style.lineHeight + padY * 2;
+        shapes.push({
+          type: "pill",
+          x: line.x - padX,
+          y: line.baseline - size * 0.36 - height / 2,
+          width: line.width + padX * 2,
+          height,
+          color: style.color,
+        });
+      }
+      y += padY + space(style.after);
+    }
+    function items() {
+      const list = shownItems(post);
+      if (!list.length) return;
+      const style = post.styles.items,
+        size = sizeOf("items"),
+        inset = indent(scales.items);
+      y += space(style.before);
+      list.forEach((item, i) => {
+        if (i && !pitch) y += post.paragraphGap * spaceScale;
+        const from = lines.length;
+        text("items", item.text, {
+          x: left + inset,
+          width: maxWidth - inset,
+          align: "left",
+        });
+        const { baseline } = lines[from],
+          mark = { x: left, color: post.list.color, seed: 60 + i };
+        if (post.list.kind === "number")
+          shapes.push({
+            ...mark,
+            type: "glyph",
+            y: baseline,
+            text: `${i + 1}.`,
+            font: fontSpec(style, size),
+          });
+        else
+          shapes.push({
+            ...mark,
+            type: post.list.kind === "bullet" ? "bullet" : item.done ? "check" : "box",
+            y: baseline - size * 0.62,
+            size: size * 0.68,
+          });
+      });
+      y += space(style.after);
+    }
+    function stats() {
+      const list = shownStats(post),
+        { layout, dividers } = post.stats;
+      if (!list.length) return;
+      const compare = layout === "compare" && list.length === 2,
+        columns = compare || (layout === "columns" && list.length > 1) ? 2 : 1,
+        gutter = (compare ? 130 : 72) * spaceScale,
+        cell = (maxWidth - gutter * (columns - 1)) / columns,
+        gap = post.paragraphGap * spaceScale,
+        value = post.styles.value;
+      // All values share one size, and a number never breaks across lines.
+      let size = px(value.size * scales.value * (layout === "single" ? 1.6 : 1));
+      if (post.smartFit) {
+        const widest = Math.max(
+          ...list.map((s) => {
+            c.font = fontSpec(value, size);
+            const t = valueOf(s);
+            return c.measureText(t).width + value.letterSpacing * [...t].length;
+          }),
+        );
+        if (widest > cell) size = Math.floor(((size * cell) / widest) * 10) / 10;
+      }
+      y += space(value.before);
+      const start = y;
+      for (let i = 0; i < list.length; i += columns) {
+        if (i) {
+          if (dividers)
+            shapes.push({
+              type: "rule",
+              x: left,
+              y: y + gap / 2 - 1,
+              width: maxWidth,
+              height: 2,
+              color: post.decor.color,
+            });
+          y += gap;
+        }
+        const top = y;
+        let bottom = y;
+        list.slice(i, i + columns).forEach((s, n) => {
+          y = top;
+          const place = { x: left + n * (cell + gutter), width: cell };
+          if (compare)
+            text("detail", n ? post.after : post.before, {
+              ...place,
+              style: captionStyle,
+            });
+          const middle = y + (size * value.lineHeight) / 2;
+          if (valueOf(s).trim())
+            text("value", valueOf(s), {
+              ...place,
+              size,
+              color: compare && !n ? post.styles.label.color : undefined,
+            });
+          if (compare && n)
+            shapes.push({
+              type: "icon",
+              name: "arrow",
+              x: left + cell + gutter / 2 - 32 * spaceScale,
+              y: middle - 32 * spaceScale,
+              size: 64 * spaceScale,
+              color: post.decor.color,
+            });
+          for (const key of ["label", "detail"] as const)
+            if (s[key].trim()) {
+              y += post.styles[key].before * spaceScale;
+              text(key, s[key], place);
+            }
+          bottom = Math.max(bottom, y);
+        });
+        y = bottom;
+      }
+      if (layout === "columns" && columns === 2 && dividers)
+        shapes.push({
+          type: "rule",
+          x: left + cell + gutter / 2 - 1,
+          y: start,
+          width: 2,
+          height: y - start,
+          color: post.decor.color,
+        });
+      y += space(value.after);
+    }
+    /** Logo beside one or two lines of text. */
+    function badge(rows: [SectionKey, string][], image: boolean, round: boolean, scale: number) {
+      const size = sizeOf(rows[0]?.[0] ?? "handle"),
+        height = size * scale,
+        // Inside a circle the logo is cropped to a square.
+        logoWidth = image ? height * (round ? 1 : logoRatio) : 0,
+        gap = image && rows.length ? size * 0.5 : 0,
+        align = post.styles[rows[0]?.[0] ?? "handle"].align;
+      const set = rows.map(([key, value]) => {
+        const size = sizeOf(key);
+        return {
+          key,
+          size,
+          row: rowsOf(key, value.trim(), size, Math.max(1, maxWidth - logoWidth - gap))[0],
+        };
+      });
+      const textWidth = Math.max(0, ...set.map((s) => widthOf(s.row))),
+        x = left + alignIn(align, maxWidth - logoWidth - gap - textWidth),
+        textHeight = set.reduce((h, s) => h + s.size * 1.3, 0),
+        total = pitch ? Math.ceil(Math.max(image ? height : 0, textHeight) / pitch) * pitch : Math.max(image ? height : 0, textHeight);
+      if (image)
+        shapes.push({ type: "logo", x, y: y + (total - height) / 2, width: logoWidth, height, round, color: "" });
+      let at = y + (total - textHeight) / 2;
+      for (const s of set) {
+        const style = post.styles[s.key],
+          { ascent, descent } = verticalMetrics(c, fontSpec(style, s.size), s.size);
+        addLine(s.key, s.row, s.size, at + (s.size * 1.3 - ascent - descent) / 2 + ascent, x + logoWidth + gap, textWidth, "left");
+        at += s.size * 1.3;
+      }
+      y += total;
+    }
+    function signed(before: boolean) {
+      if (!sign.text.trim() && !(sign.logo && logo)) return;
+      const { handle } = post.styles;
+      if (before) y += space(handle.before);
+      if (sign.logo && logo)
+        badge(sign.text.trim() ? [["handle", sign.text]] : [], true, false, sign.text.trim() ? 1.6 : 2.4);
+      else text("handle", sign.text);
+      if (before) y += space(handle.after);
+    }
+    function slot(name: Slot) {
+      const { decor, styles } = post;
+      switch (name) {
+        case "category":
+          return category();
+        case "items":
+          return items();
+        case "stats":
+          return stats();
+        case "author":
+          return section("author", post.author.trim() && "— " + post.author);
+        case "note":
+          return section("note", post.source);
+        case "date":
+          if (!post.date.trim()) return;
+          text("note", post.date, { align: "right" });
+          y += space(styles.note.after);
+          return;
+        case "handle":
+          if (!post.footer) signed(true);
+          return;
+        case "byline":
+          if (!decor.author) return;
+          badge(
+            [
+              ["author", kit.name || " "],
+              ["handle", usernameFor(post, kit) || " "],
+            ],
+            !!logo,
+            true,
+            2.5,
+          );
+          y += space(64);
+          return;
+        case "icon": {
+          if (decor.icon === "none") return;
+          const size = 92 * spaceScale;
+          shapes.push({ type: "icon", name: decor.icon, x: art(size, styles.title.align), y, size, color: decor.color });
+          y += size + space(30);
+          return;
+        }
+        case "quote": {
+          if (!decor.quote) return;
+          const font = fontSpec({ ...styles.title, italic: false }, px(260 * spaceScale));
+          c.font = font;
+          const m = c.measureText("\u201C"),
+            size = 260 * spaceScale,
+            ascent = m.actualBoundingBoxAscent ?? size * 0.7,
+            descent = m.actualBoundingBoxDescent ?? size * -0.45,
+            // Optical alignment: the ink, not its side bearing, meets the margin.
+            bearing = m.actualBoundingBoxLeft ?? 0,
+            wide = (m.actualBoundingBoxRight ?? m.width) + bearing;
+          shapes.push({
+            type: "glyph",
+            text: "\u201C",
+            font,
+            x: art(wide, styles.body.align) + bearing,
+            y: y + ascent,
+            color: decor.color,
+          });
+          y += ascent + descent + space(36);
+          return;
+        }
+        case "separator":
+          if (!decor.separator || !y || !post.closing.trim()) return;
+          y += space(52);
+          shapes.push({
+            type: "rule",
+            x: art(120, styles.closing.align),
+            y,
+            width: 120,
+            height: 3,
+            color: decor.color,
+          });
+          y += 3 + space(8);
+          return;
+        default:
+          return section(name, post[name]);
+      }
+    }
+
+    // The foot of the picture is set first, to know what is left above it.
+    let foot = 0;
+    const footed: { lines: Line[]; shapes: Shape[] } = { lines, shapes };
+    if (post.footer) {
+      signed(false);
+      foot = y;
+    }
+    if (flow.includes("date") && post.pageNumber.trim()) {
+      y = 0;
+      text("note", post.pageNumber, { align: "right" });
+      foot = Math.max(foot, y);
+    }
+    lines = [];
+    shapes = [];
+    y = 0;
+    for (const name of flow) slot(name);
+
+    const bottom = padBottom + (foot && foot + 40 * spaceScale),
+      slack = Math.max(0, (H - padTop - bottom - y) / 2),
+      middle = (H + padTop - bottom - y) / 2;
     // The offset stops at the vertical padding, so it never causes overflow.
-    const slack = Math.max(0, (post.height - y) / 2 - post.padY),
-      offset = Math.min(slack, Math.max(-slack, post.offsetY)),
-      top = (post.height - y) / 2 + offset;
+    const start = { top: middle - slack, center: middle, bottom: middle + slack }[post.anchor],
+      top = Math.min(middle + slack, Math.max(middle - slack, start + post.offsetY));
+    const move = (part: { lines: Line[]; shapes: Shape[] }, by: number) => {
+      for (const line of part.lines) line.baseline += by;
+      for (const shape of part.shapes) shape.y += by;
+    };
+    move({ lines, shapes }, top);
+    let footTop = H - padBottom - foot;
+    // The signature sits on a rule as well.
+    if (pitch) footTop = top + Math.floor((footTop - top) / pitch) * pitch;
+    move(footed, footTop);
+    lines = [...lines, ...footed.lines];
+    shapes = [...shapes, ...footed.shapes];
+    if (post.decor.logo !== "none" && logo) {
+      const height = 96,
+        width = height * logoRatio;
+      shapes.push({
+        type: "logo",
+        x: post.decor.logo === "left" ? left : left + maxWidth - width,
+        y: padTop,
+        width,
+        height,
+        round: false,
+        color: "",
+      });
+    }
+
     const clipped = { x: false, y: false },
       crowded = {
         x: lines.some((l) => l.width > maxWidth + 0.5),
-        y: y > post.height - post.padY * 2 + 0.5,
+        y: y > H - padTop - bottom + 0.5,
       };
     for (const line of lines) {
-      line.baseline += top;
       const ink = inkBox(c, line);
       // Under a pixel is only the soft edge of a letter.
       if (ink.left < -1 || ink.right > WIDTH + 1) clipped.x = true;
-      if (ink.top < -1 || ink.bottom > post.height + 1) clipped.y = true;
+      if (ink.top < -1 || ink.bottom > H + 1) clipped.y = true;
     }
     const cut = clipped.x || clipped.y;
     const sizes = same(0);
@@ -183,33 +574,38 @@ export function layoutPost(c: Measurer, post: Post): Layout {
       sizes[key] = px(post.styles[key].size * scales[key]);
     return {
       lines,
+      shapes,
+      grid: pitch ? { at: top, spacing: pitch } : undefined,
       height: y,
       sizes,
-      fitted: sectionKeys.some((k) => post[k].trim() && scales[k] < 1),
-      overflow: cut
-        ? "canvas"
-        : crowded.x || crowded.y
-          ? "padding"
-          : "none",
+      fitted: lines.some((l) => scales[l.section] < 1),
+      overflow: cut ? "canvas" : crowded.x || crowded.y ? "padding" : "none",
       sides: cut ? clipped : crowded,
     };
   }
 
+  // Text in a plain column, which smart-fit may shrink a little to wrap well.
+  const flowing = drawnText(post, kit).filter(
+    ({ key, text }) => !["value", "label", "detail"].includes(key) && text !== "\u201C",
+  );
   /** Counts lone last words and lines that only just spill onto a second row. */
   function untidy(keys: SectionKey[], scale: number) {
     let count = 0;
-    for (const key of keys)
-      for (const source of post[key].trim().split("\n")) {
-        const rows = wrap(tokens(key, source, scale), maxWidth);
-        if (isOrphan(rows, maxWidth)) count++;
+    for (const { key, text } of flowing) {
+      if (!keys.includes(key)) continue;
+      const width = maxWidth - (key === "items" ? indent(scale) : 0);
+      for (const source of text.trim().split("\n")) {
+        const rows = rowsOf(key, source, px(post.styles[key].size * scale), width);
+        if (isOrphan(rows, width)) count++;
         if (rows.length === 2) count++;
       }
+    }
     return count;
   }
   function tidyScales() {
     const scales = same(1);
     const groups: SectionKey[][] = post.linkSizes
-      ? [linkedKeys, ["handle"]]
+      ? [linkedKeys, ...sectionKeys.filter((k) => !linkedKeys.includes(k)).map((k) => [k])]
       : sectionKeys.map((k) => [k]);
     for (const keys of groups) {
       let best = untidy(keys, 1);
@@ -227,11 +623,12 @@ export function layoutPost(c: Measurer, post: Post): Layout {
   if (!post.smartFit) return compose(same(1), 1);
   const tidy = compose(tidyScales(), 1);
   if (tidy.overflow === "none") return tidy;
-  // Too tall: shrink everything together, but never below a readable body.
-  let low = Math.min(
-      100,
-      Math.ceil((MIN_BODY_SIZE / post.styles.body.size) * 100),
+  // Too tall: shrink everything together, but never below a readable size.
+  const main = (["body", "items", "label"] as const).filter((key) =>
+      tidy.lines.some((l) => l.section === key),
     ),
+    reading = Math.min(...(main.length ? main : (["body"] as const)).map((k) => post.styles[k].size));
+  let low = Math.min(100, Math.ceil((MIN_BODY_SIZE / reading) * 100)),
     high = 100;
   let best = compose(same(low / 100), low / 100);
   while (low < high) {
