@@ -1,11 +1,9 @@
-import { useLayoutEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Download,
   Highlighter,
   Italic,
-  AlignLeft,
-  AlignCenter,
   Layers,
   Check,
   RotateCcw,
@@ -15,17 +13,23 @@ import {
   ImageDown,
   PenLine,
   SlidersHorizontal,
+  Undo2,
+  Redo2,
 } from "lucide-react";
 import JSZip from "jszip/dist/jszip.min.js";
-import { draw, initial, themes, Post } from "./render";
-const key = "nigute-studio-v1";
-function load(): Post {
-  try {
-    return JSON.parse(localStorage.getItem(key) || "null") || initial;
-  } catch {
-    return initial;
-  }
-}
+import { ensureFonts, fontNotice, fontsReady } from "./fonts.ts";
+import { useHistory } from "./history.ts";
+import type { Layout } from "./layout.ts";
+import { initial, themes, withTheme } from "./post.ts";
+import type { Post } from "./post.ts";
+import { contrastNotice, draw } from "./render.ts";
+import {
+  loadDraft,
+  loadTemplates,
+  saveDraft,
+  saveTemplates,
+} from "./storage.ts";
+import { StylePanel } from "./style-panel.tsx";
 function save(blob: Blob, name: string) {
   const a = document.createElement("a");
   a.download = name;
@@ -41,7 +45,12 @@ function png(c: HTMLCanvasElement) {
   );
 }
 const sample = [
-  { title: initial.title, body: initial.body, closing: initial.closing },
+  {
+    title: initial.title,
+    intro: initial.intro,
+    body: initial.body,
+    closing: initial.closing,
+  },
   {
     title: "Small expenses add up.",
     body: "$5 a day is *$1,825* a year.\n\n$10 a day is *$3,650* a year.",
@@ -49,8 +58,10 @@ const sample = [
   },
 ];
 function App() {
-  const [p, set] = useState(load),
-    [size, fit] = useState(60),
+  const { value: p, edit: change, ...history } = useHistory(loadDraft);
+  const [layout, setLayout] = useState<Layout | null>(null),
+    [notice, setNotice] = useState(""),
+    [templates, setTemplates] = useState(loadTemplates),
     [style, tab] = useState(false),
     [status, msg] = useState(""),
     [saved, stored] = useState(false),
@@ -58,19 +69,56 @@ function App() {
   const cv = useRef<HTMLCanvasElement>(null),
     area = useRef<HTMLTextAreaElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
-  function edit(patch: Partial<Post>) {
-    set({ ...p, ...patch });
+  function update(next: (post: Post) => Post, tag?: string) {
+    change(next, tag);
     msg("");
   }
+  function edit(patch: Partial<Post>, tag?: string) {
+    update((post) => ({ ...post, ...patch }), tag);
+  }
   useLayoutEffect(() => {
-    fit(draw(cv.current!, p));
-    try {
-      localStorage.setItem(key, JSON.stringify(p));
-      stored(true);
-    } catch {
-      stored(false);
+    let current = true;
+    const paint = () => {
+      setLayout(draw(cv.current!, p));
+      setNotice(fontNotice(p));
+    };
+    // Never measure or paint with a fallback: wait until the faces are ready.
+    if (fontsReady(p)) paint();
+    else {
+      setLayout(null);
+      ensureFonts(p).then(
+        () => current && paint(),
+        () => current && setNotice("A font could not be loaded."),
+      );
     }
+    stored(saveDraft(p));
+    return () => {
+      current = false;
+    };
   }, [p]);
+  const { undo, redo } = history;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || dialog.current?.open) return;
+      const k = e.key.toLowerCase();
+      if (k !== "z" && !(k === "y" && e.ctrlKey)) return;
+      e.preventDefault();
+      if (k === "y" || e.shiftKey) redo();
+      else undo();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [undo, redo]);
+  const cutOff = layout?.overflow === "canvas";
+  const warning = !layout
+    ? ""
+    : cutOff
+      ? `Content is too ${layout.sides.x ? "wide" : "tall"} for the canvas and would be cut off. Shorten the text, reduce sizes or ${layout.sides.x ? "increase horizontal padding" : "spacing"}` +
+        (p.smartFit ? "." : ", or turn on Smart-fit.")
+      : layout.overflow === "padding"
+        ? `Content runs into the ${layout.sides.y ? "vertical" : "horizontal"} padding.`
+        : "";
+  const contrastWarning = layout ? contrastNotice(p, layout) : "";
   function format(symbol: string) {
     const t = area.current!,
       a = t.selectionStart,
@@ -108,21 +156,22 @@ function App() {
           !v ||
           typeof v.body !== "string" ||
           !v.body.trim() ||
-          ["title", "closing", "handle"].some(
+          ["title", "intro", "closing", "handle"].some(
             (k) => k in v && typeof v[k] !== "string",
           ) ||
           JSON.stringify(v).length > 6000
         )
           throw Error("Check the text fields in post " + (i + 1));
-        if (
-          !draw(el, {
-            ...p,
-            title: v.title ?? "",
-            body: v.body,
-            closing: v.closing ?? "",
-            handle: v.handle ?? p.handle,
-          })
-        )
+        const post = {
+          ...p,
+          title: v.title ?? "",
+          intro: v.intro ?? "",
+          body: v.body,
+          closing: v.closing ?? "",
+          handle: v.handle ?? p.handle,
+        };
+        await ensureFonts(post);
+        if (draw(el, post).overflow === "canvas")
           throw Error("Shorten post " + (i + 1));
         zip.file(
           "NiGute-" + String(i + 1).padStart(2, "0") + ".png",
@@ -137,13 +186,13 @@ function App() {
       wait(false);
     }
   }
-  const field = (name: "title" | "closing" | "handle", label: string) => (
+  const field = (name: "title" | "intro" | "closing" | "handle", label: string) => (
     <label>
       {label}
       <input
         value={p[name]}
         maxLength={200}
-        onChange={(e) => edit({ [name]: e.target.value })}
+        onChange={(e) => edit({ [name]: e.target.value }, name)}
       />
     </label>
   );
@@ -168,7 +217,7 @@ function App() {
         </button>
         <button
           className="primary"
-          disabled={!size || !(p.title + p.body + p.closing).trim()}
+          disabled={!layout || cutOff || !(p.title + p.intro + p.body + p.closing).trim()}
           onClick={async () => {
             try {
               save(await png(cv.current!), "NiGute-post.png");
@@ -185,11 +234,28 @@ function App() {
         <aside>
           <section>
             <h2>Post editor</h2>
+            <div className="space" />
+            <button
+              title="Undo"
+              aria-label="Undo"
+              disabled={!history.canUndo}
+              onClick={undo}
+            >
+              <Undo2 />
+            </button>
+            <button
+              title="Redo"
+              aria-label="Redo"
+              disabled={!history.canRedo}
+              onClick={redo}
+            >
+              <Redo2 />
+            </button>
             <button
               title="New post"
               onClick={() => {
                 if (confirm("Clear text and keep the design?"))
-                  edit({ title: "", body: "", closing: "" });
+                  edit({ title: "", intro: "", body: "", closing: "" });
               }}
             >
               <Plus />
@@ -209,6 +275,7 @@ function App() {
           {!style ? (
             <>
               {field("title", "Headline")}
+              {field("intro", "Introduction (optional)")}
               <section className="tools">
                 <label htmlFor="body">Body</label>
                 <button title="Toggle emphasis" onClick={() => format("*")}>
@@ -225,79 +292,24 @@ function App() {
                 ref={area}
                 value={p.body}
                 maxLength={3000}
-                onChange={(e) => edit({ body: e.target.value })}
+                onChange={(e) => edit({ body: e.target.value }, "body")}
               />
               <small>Select text above to format it.</small>
               {field("closing", "Closing line")}
               {field("handle", "Signature")}
             </>
           ) : (
-            <>
-              <label>
-                Typeface
-                <select
-                  value={p.font}
-                  onChange={(e) => edit({ font: e.target.value })}
-                >
-                  {[
-                    "Georgia",
-                    "Times New Roman",
-                    "Arial",
-                    "Trebuchet MS",
-                    "Courier New",
-                  ].map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Text size · {p.size} px
-                <input
-                  type="range"
-                  min="30"
-                  max="90"
-                  value={p.size}
-                  onChange={(e) => edit({ size: +e.target.value })}
-                />
-              </label>
-              <nav>
-                {[false, true].map((v, i) => (
-                  <button
-                    key={i}
-                    className={v === p.center ? "on" : ""}
-                    onClick={() => edit({ center: v })}
-                  >
-                    {v ? (
-                      <>
-                        <AlignCenter />
-                        Center
-                      </>
-                    ) : (
-                      <>
-                        <AlignLeft />
-                        Left
-                      </>
-                    )}
-                  </button>
-                ))}
-              </nav>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={p.marker}
-                  onChange={() => edit({ marker: !p.marker })}
-                />
-                Highlight headline
-              </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={p.grain}
-                  onChange={() => edit({ grain: !p.grain })}
-                />
-                Paper texture
-              </label>
-            </>
+            <StylePanel
+              post={p}
+              edit={update}
+              templates={templates}
+              setTemplates={(list) => {
+                if (!saveTemplates(list)) return false;
+                setTemplates(list);
+                return true;
+              }}
+              notify={msg}
+            />
           )}
           <button
             className="reset"
@@ -336,26 +348,45 @@ function App() {
               }}
             />
             <small>
-              {size
+              {layout
                 ? "1080 × " +
                   p.height +
                   " px" +
-                  (size < p.size ? " · Auto-fit to " + size + " px" : "")
-                : "Too much text. Shorten your post to export."}
+                  (layout.fitted
+                    ? " · Smart-fit: headline " +
+                      layout.sizes.title +
+                      (p.intro.trim() ? ", intro " + layout.sizes.intro : "") +
+                      ", body " +
+                      layout.sizes.body +
+                      ", closing " +
+                      layout.sizes.closing +
+                      " px"
+                    : "")
+                : "Loading fonts…"}
             </small>
+            {(warning || contrastWarning || notice) && (
+              <p className="warning" role="alert">
+                {[warning, contrastWarning, notice].filter(Boolean).join(" ")}
+              </p>
+            )}
           </div>
           <footer>
-            {themes.map(([name, bg, ink, accent], i) => (
+            {themes.map((t) => (
               <button
-                key={name}
-                aria-pressed={i === p.theme}
-                onClick={() => edit({ theme: i })}
+                key={t.id}
+                aria-pressed={t.id === p.template}
+                onClick={() =>
+                  update((post) => ({
+                    ...withTheme(post, t),
+                    template: t.id,
+                  }))
+                }
               >
-                <b style={{ background: bg, color: ink }}>
-                  A<i style={{ color: accent }}>a</i>
+                <b style={{ background: t.background, color: t.ink }}>
+                  A<i style={{ color: t.accent }}>a</i>
                 </b>
-                {name}
-                {i === p.theme && <Check />}
+                {t.name}
+                {t.id === p.template && <Check />}
               </button>
             ))}
           </footer>
@@ -370,7 +401,7 @@ function App() {
         </section>
         <p>
           Use your current style and format for up to 50 posts. Each JSON entry
-          needs a body. Title, closing and handle are optional.
+          needs a body. Title, intro, closing and handle are optional.
         </p>
         <button
           onClick={() =>

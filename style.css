@@ -152,7 +152,7 @@ label {
   font-size: 13px;
   font-weight: 600;
 }
-input:not([type="checkbox"], [hidden]),
+input:not([type="checkbox"], [type="color"], [hidden]),
 textarea,
 label select {
   width: 100%;
@@ -253,6 +253,100 @@ input[type="checkbox"] {
   accent-color: teal;
   width: 18px;
   height: 18px;
+}
+.group {
+  border-top: 1px solid #e3ebe8;
+}
+.group summary {
+  padding: 13px 2px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.group summary::marker {
+  color: #7d918b;
+}
+.group[open] {
+  padding-bottom: 16px;
+}
+.group label {
+  margin: 6px 0 14px;
+}
+.group + .reset {
+  border-top: 1px solid #e3ebe8;
+  border-radius: 0;
+  width: 100%;
+  justify-content: start;
+  margin: 0;
+  padding-top: 16px;
+}
+.group .reset {
+  margin-top: 6px;
+}
+.number,
+.color {
+  display: grid;
+  grid-template-columns: 1fr 84px;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.color {
+  grid-template-columns: 1fr 40px 92px;
+}
+.number input:not([type="checkbox"], [hidden]),
+.color input:not([type="checkbox"], [type="color"], [hidden]),
+.row input:not([type="checkbox"], [hidden]) {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.number input[type="range"] {
+  grid-column: 1 / -1;
+  padding: 0 !important;
+  border: none;
+}
+input[type="color"] {
+  width: 40px;
+  height: 32px;
+  padding: 3px;
+  cursor: pointer;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.row input {
+  flex: 1;
+  min-width: 140px;
+}
+.row input:not([type="checkbox"], [hidden]) {
+  width: auto;
+}
+.row button {
+  border: 1px solid #d7e0dc;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.warning {
+  margin: 0;
+  max-width: 570px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #fff1d6;
+  color: #6b4300;
+  font-size: 13px;
+}
+/* The settings scroll on their own so the preview never leaves the screen. */
+@media (min-width: 741px) {
+  aside {
+    height: calc(100dvh - 72px);
+    overflow-y: auto;
+  }
 }
 @media (max-width: 960px) {
   footer button {

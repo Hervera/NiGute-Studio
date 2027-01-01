@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc && node build.mjs",
     "dev": "node build.mjs --watch",
-    "test": "node test.mjs"
+    "test": "node test.mjs",
+    "test:browser": "node test-browser.mjs"
   },
   "dependencies": {
     "jszip": "3.10.1",
@@ -17,6 +18,7 @@
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "esbuild": "0.27.3",
+    "playwright-core": "^1.66.1",
     "typescript": "5.9.3"
   },
   "type": "module"
