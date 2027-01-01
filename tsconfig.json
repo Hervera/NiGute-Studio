@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "allowSyntheticDefaultImports": true
   },
-  "include": ["*.tsx", "*.ts"]
+  "include": ["src"]
 }
