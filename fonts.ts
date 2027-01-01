@@ -1,6 +1,6 @@
 import { bundledFonts, fitFace } from "./font-list.ts";
 import { drawnText } from "./content.ts";
-import { defaultKit, loadLogo, logoReady } from "./kit.ts";
+import { defaultKit, loadLogo, logoReady, needsLogo } from "./kit.ts";
 import type { Kit } from "./kit.ts";
 import { emphasisIn } from "./post.ts";
 import type { Post, SectionStyle } from "./post.ts";
@@ -28,14 +28,14 @@ export function requiredFonts(post: Post, kit = defaultKit) {
 }
 /** True when everything needed to draw is loaded: the fonts and the logo. */
 export const fontsReady = (post: Post, kit = defaultKit) =>
-  logoReady(kit) &&
+  (!needsLogo(post) || logoReady(kit)) &&
   requiredFonts(post, kit).every(([spec, text]) => document.fonts.check(spec, text));
 
 /** Resolves once every face is usable; rejects rather than draw a fallback. */
 export async function ensureFonts(post: Post, kit = defaultKit) {
   if (fontsReady(post, kit)) return;
   // A logo that cannot be read is left out; missing fonts are an error.
-  await loadLogo(kit).catch(() => {});
+  if (needsLogo(post)) await loadLogo(kit).catch(() => {});
   await Promise.all(
     requiredFonts(post, kit).map(([spec, text]) => document.fonts.load(spec, text)),
   );

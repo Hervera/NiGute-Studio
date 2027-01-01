@@ -12,6 +12,7 @@ import {
   minimalKind,
   simpleTemplates,
 } from "./designs-simple.ts";
+import { hasWords } from "./measure.ts";
 import { platformIds } from "./platforms.ts";
 import type { PlatformId } from "./platforms.ts";
 import { contentOf, initial, noContent, themeDesign, themes, withTheme } from "./post.ts";
@@ -115,8 +116,12 @@ export const applyScheme = (post: Post, scheme: Theme): Post => ({
 
 const filled = (value: Content[Field]) =>
   typeof value === "string"
-    ? !!value.trim()
-    : value.some((v) => ("text" in v ? v.text : v.value + v.label + v.detail).trim());
+    ? hasWords(value)
+    : value.some((v) =>
+        "text" in v
+          ? hasWords(v.text)
+          : hasWords(v.prefix + v.value + v.suffix) || hasWords(v.label) || hasWords(v.detail),
+      );
 /** Fields that hold content the current design does not draw. */
 export const hiddenFields = (post: Post) =>
   (Object.keys(noContent) as (keyof Content)[]).filter(

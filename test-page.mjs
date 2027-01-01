@@ -11,7 +11,10 @@ const launch = () =>
     : playwright[engine].launch();
 const first = await launch(),
   browsers = [first];
-export const browser = { close: () => Promise.all(browsers.map((b) => b.close())) };
+export const browser = {
+  newPage: (options) => first.newPage(options),
+  close: () => Promise.all(browsers.map((b) => b.close())),
+};
 /** Firefox types only into its focused page, so there each page has its own. */
 async function place() {
   if (engine !== "firefox") return first;
@@ -49,7 +52,7 @@ export const info = (page) => page.textContent(".stage small");
 export const draft = (page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem("nigute-studio-v2")));
 export const preview = (page) =>
-  page.evaluate(() => document.querySelector("canvas").toDataURL());
+  page.evaluate(() => document.querySelector(".frame canvas").toDataURL());
 // Chrome can take seconds to encode its first PNG on a busy machine.
 export const download = async (page, act) => {
   const [d] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), act()]);

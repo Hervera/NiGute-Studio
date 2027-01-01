@@ -2,6 +2,8 @@ import type { Layout } from "./layout.ts";
 import { inkColors, recolor } from "./measure.ts";
 import { rgb } from "./noise.ts";
 import { emphasisIn } from "./post.ts";
+import { socials } from "./social.ts";
+import type { Handle } from "./social.ts";
 import type { Content, Post, SectionKey, SectionStyle } from "./post.ts";
 
 const DARK = "#171717",
@@ -33,6 +35,33 @@ export function highlightBackdrop(post: Post): Rgb {
 // WCAG asks for 3:1 for large bold text, such as a headline, and 4.5:1 below.
 const required = (s: Pick<SectionStyle, "size" | "weight">) =>
   s.size >= 64 && s.weight >= 700 ? 3 : 4.5;
+
+/** WCAG asks for 3:1 for icons. */
+const ICON_RATIO = 3;
+/**
+ * The colour of a signature icon. Marks that may not be tinted keep to black or
+ * white, and a brand colour lost in the background gives way to one of them.
+ */
+export function iconInk(post: Post, id: Handle): string {
+  const { ink, color } = post.iconStyle,
+    { color: own, tint } = socials[id],
+    text = post.styles.handle.color,
+    back = rgb(post.background),
+    ratio = (c: string) => contrast(rgb(c), back);
+  if (ink === "mono" || (ink === "brand" && !own)) return text;
+  if (ink === "custom" && tint) return color || text;
+  if (ink === "brand" && ratio(own) >= ICON_RATIO) return own;
+  return ratio("#000000") >= ratio(LIGHT) ? "#000000" : LIGHT;
+}
+/** Whether any signature icon is too faint, counting its opacity. */
+export function weakIcons(post: Post, layout: Layout): boolean {
+  const back = rgb(post.background);
+  return layout.shapes.some((s) => {
+    if (s.type !== "social") return false;
+    const seen = rgb(s.color).map((v, i) => v * s.opacity + back[i] * (1 - s.opacity)) as Rgb;
+    return contrast(seen, back) < ICON_RATIO;
+  });
+}
 
 /** What a section's text is drawn on; the filled label has a colour of its own. */
 const backdrop = (post: Post, key: SectionKey) =>

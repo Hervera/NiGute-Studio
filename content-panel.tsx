@@ -11,12 +11,12 @@ import {
 } from "lucide-react";
 import { statRoom } from "./content.ts";
 import { Toggle } from "./controls.tsx";
-import { signModes, usernameFor } from "./kit.ts";
-import type { Kit, SignMode } from "./kit.ts";
+import type { Kit } from "./kit.ts";
 import { inkColors } from "./measure.ts";
-import { platformOf } from "./platforms.ts";
 import { MAX_ITEMS, MAX_STATS } from "./post.ts";
 import type { Item, ListKind, Post, Stat, StatLayout } from "./post.ts";
+import { SignaturePanel } from "./signature-panel.tsx";
+import type { Picture } from "./signature-panel.tsx";
 import { hiddenFields, kindOf, kinds } from "./templates.ts";
 import type { Field } from "./templates.ts";
 
@@ -322,54 +322,15 @@ function Statistics({ post, edit, label }: { post: Post; edit: Patch; label: str
   );
 }
 
-function Signature({ post, edit, kit }: { post: Post; edit: Patch; kit: Kit }) {
-  const mode = post.signMode,
-    named = mode.endsWith("username") || post.decor.author;
-  return (
-    <fieldset>
-      <legend>Signature</legend>
-      <Choice<SignMode>
-        label="Show"
-        value={mode}
-        options={signModes}
-        onChange={(signMode) => edit({ signMode })}
-      />
-      {named && (
-        <>
-          <label>
-            Username
-            <input
-              value={usernameFor(post, kit)}
-              maxLength={200}
-              onChange={(e) => edit({ handle: e.target.value, autoHandle: false }, "handle")}
-            />
-          </label>
-          <Toggle
-            label={`Use the saved one for each platform (now ${kit.handles[platformOf(post.platform).handle] || "empty"})`}
-            value={post.autoHandle}
-            onChange={(autoHandle) =>
-              edit({ autoHandle, handle: usernameFor(post, kit) })
-            }
-          />
-        </>
-      )}
-      {mode.startsWith("logo") && !kit.logo && (
-        <small>
-          No logo yet, so none is drawn. Add yours under Style, Brand and signatures.
-        </small>
-      )}
-    </fieldset>
-  );
-}
-
 const fieldNames = Object.assign({}, ...Object.values(kinds).map((k) => k.fields)) as Record<Field, string>;
 export function ContentPanel(props: {
   post: Post;
   edit: Patch;
   kit: Kit;
+  picture: Picture;
   notify: (message: string) => void;
 }) {
-  const { post, edit, kit, notify } = props,
+  const { post, edit, kit, picture, notify } = props,
     { fields, words } = kindOf(post),
     hidden = hiddenFields(post);
   const count = words
@@ -413,7 +374,7 @@ export function ContentPanel(props: {
           {count} words. This template reads best with {words[0]}–{words[1]}.
         </small>
       )}
-      <Signature {...{ post, edit, kit }} />
+      <SignaturePanel {...{ post, edit, kit, picture }} />
       {hidden.length > 0 && (
         <small className="hint" role="note">
           Kept but not shown in this template:{" "}

@@ -778,3 +778,129 @@ footer .all {
   margin-bottom: 6px;
   line-height: 1.5;
 }
+.platform-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: currentColor;
+}
+.platform-icon.outlined {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+input[type="radio"] {
+  accent-color: teal;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.picker-field > span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.picker {
+  position: relative;
+  margin: 7px 0 14px;
+}
+.picker summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid #d7e0dc;
+  border-radius: 9px;
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.picker summary::-webkit-details-marker {
+  display: none;
+}
+.picker summary svg:last-child {
+  margin-left: auto;
+}
+.picker svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.picker > div {
+  position: absolute;
+  z-index: 5;
+  inset: calc(100% + 4px) 0 auto;
+  padding: 6px;
+  border: 1px solid #d7e0dc;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 10px 30px #10252530;
+}
+.picker label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.picker label:hover,
+.picker label:focus-within {
+  background: #eaf3f0;
+}
+.icon-row > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.icon-row .check {
+  flex: 1;
+  margin: 4px 0;
+}
+.icon-row button {
+  padding: 5px;
+}
+.signature > small {
+  display: block;
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+.close-up {
+  margin: 12px 0 0;
+}
+.close-up figcaption {
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.close-up canvas {
+  display: block;
+  width: 100%;
+  border: 1px solid #dfe8e4;
+  border-radius: 9px;
+}
+.account input[type="url"] {
+  margin: -8px 0 14px;
+  font-size: 12px;
+}
+dialog fieldset .check {
+  margin: 8px 0;
+}
+dialog fieldset .check small {
+  margin-left: auto;
+}
+dialog fieldset + .primary,
+dialog small + .primary {
+  margin-top: 18px;
+}
+.picker-field {
+  margin-top: 8px;
+}
+dialog small[role="note"] {
+  display: block;
+  margin-top: 14px;
+}
+.picker > div {
+  scroll-margin: 12px;
+}

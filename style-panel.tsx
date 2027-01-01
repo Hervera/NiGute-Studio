@@ -9,9 +9,8 @@ import {
   Toggle,
 } from "./controls.tsx";
 import { bundledFonts, facesOf, systemFonts, weightNames } from "./font-list.ts";
-import { readLogo } from "./kit.ts";
+import { defaultKit, readLogo } from "./kit.ts";
 import type { Kit } from "./kit.ts";
-import type { Handle } from "./platforms.ts";
 import {
   designOf,
   editEmphasis,
@@ -26,6 +25,7 @@ import {
   setMarker,
 } from "./post.ts";
 import type { Design, Post, SectionKey, SectionStyle, Template } from "./post.ts";
+import type { Handle } from "./social.ts";
 import { applyDesign, kindOf, templateFor, templates as builtIn } from "./templates.ts";
 
 export type Edit = (change: (post: Post) => Post, tag?: string) => void;
@@ -319,7 +319,7 @@ function LayoutGroups(props: GroupProps & { shown: Set<SectionKey>; kit: Kit }) 
           onChange={(logo) => set("decor", { logo })}
         />
         {!kit.logo && (decor.logo !== "none" || decor.author) && (
-          <small>Add your logo under Brand and signatures to show it here.</small>
+          <small>The logo was removed. Add one under Brand and signatures to show it here.</small>
         )}
       </Group>
     </>
@@ -341,6 +341,7 @@ const handleNames: [Handle, string][] = [
   ["instagram", "Instagram"],
   ["tiktok", "TikTok"],
   ["linkedin", "LinkedIn"],
+  ["x", "X"],
   ["website", "Website, and everywhere else"],
 ];
 function BrandGroup(props: Pick<Props, "kit" | "setKit" | "notify">) {
@@ -353,15 +354,26 @@ function BrandGroup(props: Pick<Props, "kit" | "setKit" | "notify">) {
         <input value={kit.name} maxLength={80} onChange={(e) => setKit({ ...kit, name: e.target.value })} />
       </label>
       {handleNames.map(([key, name]) => (
-        <label key={key}>
-          {name}
+        <div key={key} className="account">
+          <label>
+            {name}
+            <input
+              value={kit.handles[key]}
+              maxLength={80}
+              onChange={(e) => setKit({ ...kit, handles: { ...kit.handles, [key]: e.target.value } })}
+            />
+          </label>
           <input
-            value={kit.handles[key]}
-            maxLength={80}
-            onChange={(e) => setKit({ ...kit, handles: { ...kit.handles, [key]: e.target.value } })}
+            type="url"
+            aria-label={`${key === "website" ? "Website" : name} address`}
+            placeholder="https://"
+            value={kit.links[key]}
+            maxLength={200}
+            onChange={(e) => setKit({ ...kit, links: { ...kit.links, [key]: e.target.value } })}
           />
-        </label>
+        </div>
       ))}
+      <small>The addresses are kept for reference and never appear in a picture.</small>
       <div className="row logo">
         {kit.logo && <img src={kit.logo} alt="Your logo" />}
         <label className="upload">
@@ -387,6 +399,12 @@ function BrandGroup(props: Pick<Props, "kit" | "setKit" | "notify">) {
           <button onClick={() => setKit({ ...kit, logo: "" })}>
             <Trash2 />
             Remove
+          </button>
+        )}
+        {kit.logo !== defaultKit.logo && (
+          <button onClick={() => setKit({ ...kit, logo: defaultKit.logo })}>
+            <RotateCcw />
+            Use the NiGute logo
           </button>
         )}
       </div>

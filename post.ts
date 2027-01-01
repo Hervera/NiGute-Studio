@@ -2,6 +2,8 @@
 import { fitFace } from "./font-list.ts";
 import type { SignMode } from "./kit.ts";
 import type { PlatformId } from "./platforms.ts";
+import { defaultIconStyle, networks } from "./social.ts";
+import type { Handle, IconStyle, Network, SignPlatform } from "./social.ts";
 
 export type SectionKey =
   | "title"
@@ -137,10 +139,17 @@ export type Content = {
   after: string;
 };
 export type Post = Design & Content & {
-  /** Used as typed unless autoHandle takes the one saved for the platform. */
+  /** Your own username, used when signPlatform is "custom". */
   handle: string;
-  autoHandle: boolean;
+  /** Independent of the output format, unless it is "auto". */
+  signPlatform: SignPlatform;
+  /** The icon beside your own username. */
+  signIcon: "auto" | Handle;
   signMode: SignMode;
+  signText: string;
+  /** The icons of a multi-platform signature, in order. */
+  signIcons: Network[];
+  iconStyle: IconStyle;
   platform: PlatformId;
   width: number;
   height: number;
@@ -420,8 +429,12 @@ export const initial: Post = {
   body: "What should I *stop* doing?\n\nWhat should I *continue* doing?\n\nWhat should I finally *start* doing?",
   closing: "Be honest with yourself.",
   handle: "@nigute.guides",
-  autoHandle: true,
+  signPlatform: "auto",
+  signIcon: "auto",
   signMode: "username",
+  signText: "",
+  signIcons: [...networks],
+  iconStyle: defaultIconStyle,
   platform: "instagram-portrait",
   width: 1080,
   height: 1350,
@@ -524,7 +537,8 @@ export function designOf(post: Post): Design {
   const design: Partial<Post> = { ...post };
   for (const key of [
     ...contentKeys,
-    "handle", "autoHandle", "signMode", "platform", "width", "height", "fitSafe", "template",
+    "handle", "signPlatform", "signIcon", "signMode", "signText", "signIcons", "iconStyle",
+    "platform", "width", "height", "fitSafe", "template",
   ] as const)
     delete design[key];
   return design as Design;

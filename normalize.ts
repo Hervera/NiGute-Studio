@@ -17,6 +17,8 @@ import {
   themes,
 } from "./post.ts";
 import type { Align, Content, Design, Post, SectionKey, SectionStyle } from "./post.ts";
+import { defaultIconStyle, handleIds, iconAligns, iconInks, iconLimits, networks, signPlatforms } from "./social.ts";
+import type { IconStyle } from "./social.ts";
 import { kinds, templateFor, templates } from "./templates.ts";
 
 type Loose = Record<string, unknown>;
@@ -180,6 +182,19 @@ export const normalizeStats = (v: unknown): Content["statistics"] =>
       detail: text("detail"),
     };
   });
+function iconStyle(value: unknown): IconStyle {
+  const v = obj(value),
+    d = defaultIconStyle;
+  return {
+    ink: oneOf(v.ink, iconInks.map(([id]) => id), d.ink),
+    color: hex(v.color, d.color),
+    size: num(v.size, d.size, ...iconLimits.size),
+    gap: num(v.gap, d.gap, ...iconLimits.gap),
+    between: num(v.between, d.between, ...iconLimits.between),
+    align: oneOf(v.align, iconAligns.map(([id]) => id), d.align),
+    opacity: num(v.opacity, d.opacity, ...iconLimits.opacity),
+  };
+}
 function content(v: Loose) {
   const old = platformIds.find((id) => platformOf(id).height === v.height),
     platform = oneOf(v.platform, platformIds, old ?? initial.platform),
@@ -203,9 +218,16 @@ function content(v: Loose) {
     before: str(v.before, noContent.before),
     after: str(v.after, noContent.after),
     handle: str(v.handle, initial.handle),
-    // Older drafts keep the signature they were saved with.
-    autoHandle: bool(v.autoHandle, false),
+    // Older drafts said only whether to follow the platform, and the oldest
+    // nothing at all. Those keep the signature they were saved with.
+    signPlatform: oneOf(v.signPlatform, signPlatforms, v.autoHandle === true ? "auto" : "custom"),
+    signIcon: oneOf(v.signIcon, ["auto", ...handleIds] as const, "auto"),
     signMode: oneOf(v.signMode, signModes.map(([id]) => id), "username"),
+    signText: str(v.signText, ""),
+    signIcons: Array.isArray(v.signIcons)
+      ? [...new Set(v.signIcons)].filter((id) => networks.includes(id))
+      : [...networks],
+    iconStyle: iconStyle(v.iconStyle),
     platform,
     width: side(v.width, preset.width),
     height: side(v.height, preset.height),

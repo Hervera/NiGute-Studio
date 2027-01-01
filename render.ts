@@ -1,4 +1,4 @@
-import { headlineInk, inlineInk, weakInks } from "./contrast.ts";
+import { headlineInk, inlineInk, weakIcons, weakInks } from "./contrast.ts";
 import { paintPage, paintShapes } from "./decor.ts";
 import { paintStroke } from "./highlight.ts";
 import { defaultKit, logoImage } from "./kit.ts";
@@ -55,6 +55,8 @@ export function contrastNotice(post: Post, layout: Layout): string {
       "Highlighted text is hard to read. Change the text or highlight colour, or the highlight opacity.",
     names.length &&
       `Words coloured ${names.join(" and ")} are hard to read on this background.`,
+    weakIcons(post, layout) &&
+      "Signature icons are hard to see. Change their colour or raise their opacity.",
   ]
     .filter(Boolean)
     .join(" ");

@@ -15,15 +15,18 @@ import {
   SlidersHorizontal,
   Undo2,
   Redo2,
+  Share2,
 } from "lucide-react";
 import JSZip from "jszip/dist/jszip.min.js";
-import { batchPost, batchProblem, batchSample, batchUnused } from "./batch.ts";
+import { batchPost, batchProblem, batchSample, batchUnused, captionHint } from "./batch.ts";
 import { ContentPanel } from "./content-panel.tsx";
 import { correctInks } from "./contrast.ts";
+import { png, save } from "./files.ts";
 import { ensureFonts, fontNotice, fontsReady } from "./fonts.ts";
 import { Gallery } from "./gallery.tsx";
 import { useHistory } from "./history.ts";
 import type { Layout } from "./layout.ts";
+import { PlatformExport } from "./platform-export.tsx";
 import { PHONE_WIDTH, PlatformBar, SafeAreas } from "./platform-bar.tsx";
 import { safeProblem } from "./platforms.ts";
 import { initial, noContent, WIDTH } from "./post.ts";
@@ -41,20 +44,6 @@ import {
 } from "./storage.ts";
 import { StylePanel } from "./style-panel.tsx";
 import { applyScheme, hasContent, kindOf } from "./templates.ts";
-function save(blob: Blob, name: string) {
-  const a = document.createElement("a");
-  a.download = name;
-  a.href = URL.createObjectURL(blob);
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-}
-function png(c: HTMLCanvasElement) {
-  return new Promise<Blob>((yes, no) =>
-    c.toBlob((b) => (b ? yes(b) : no(Error("Export failed")))),
-  );
-}
 const sizeNames: Partial<Record<SectionKey, string>> = {
   title: "headline",
   intro: "intro",
@@ -76,9 +65,11 @@ function App() {
     [style, tab] = useState(false),
     [status, msg] = useState(""),
     [saved, stored] = useState(false),
-    [busy, wait] = useState(false);
+    [busy, wait] = useState(false),
+    [platformsOpen, exporting] = useState(false);
   const cv = useRef<HTMLCanvasElement>(null),
-    dialog = useRef<HTMLDialogElement>(null);
+    dialog = useRef<HTMLDialogElement>(null),
+    outputs = useRef<HTMLDialogElement>(null);
   function update(next: (post: Post) => Post, tag?: string) {
     change(next, tag);
     msg("");
@@ -175,7 +166,7 @@ function App() {
         if (drawn.overflow === "canvas")
           throw Error("Shorten post " + (i + 1));
         if (unused.length)
-          notes.push(`Post ${i + 1}: this template does not show ${unused.join(", ")}.`);
+          notes.push(`Post ${i + 1}: this template does not show ${unused.join(", ")}.${captionHint(unused)}`);
         const faint = contrastNotice(post, drawn);
         if (faint) notes.push(`Post ${i + 1}: ${faint}`);
         zip.file(
@@ -215,6 +206,16 @@ function App() {
         >
           <Layers />
           Batch
+        </button>
+        <button
+          disabled={!layout || !hasContent(p)}
+          onClick={() => {
+            exporting(true);
+            outputs.current!.showModal();
+          }}
+        >
+          <Share2 />
+          Platforms
         </button>
         <button
           className="primary"
@@ -274,7 +275,7 @@ function App() {
             </button>
           </nav>
           {!style ? (
-            <ContentPanel post={p} edit={edit} kit={kit} notify={msg} />
+            <ContentPanel post={p} edit={edit} kit={kit} picture={{ canvas: cv, layout }} notify={msg} />
           ) : (
             <StylePanel
               post={p}
@@ -402,6 +403,11 @@ function App() {
           saveFavourites(ids);
         }}
       />
+      <dialog ref={outputs} onClose={() => exporting(false)}>
+        {platformsOpen && (
+          <PlatformExport post={p} kit={kit} close={() => outputs.current!.close()} />
+        )}
+      </dialog>
       <dialog ref={dialog} onClose={() => msg("")}>
         <section>
           <h2>Batch export</h2>

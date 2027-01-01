@@ -24,11 +24,21 @@ Pick a platform above the preview; it is separate from the template. Stories and
 
 Phone-size preview shows the post 390 px wide, as on a typical phone, with the size of its smallest text. It never changes the export.
 
-The signature follows the platform until you type your own. Set the saved ones, your display name and your logo under Style, Brand and signatures. No logo is included, so nothing is drawn in its place until you upload one.
+## Signatures
+
+Under Content, Signature, choose whose account signs the post: Instagram, TikTok, LinkedIn, X, the website, or your own text. This is separate from the output format, so it never changes the size, safe areas or content. Automatic, the default, follows the format. Typing a username makes it Custom and keeps the icon; older drafts with a username of their own open as Custom.
+
+Show sets the style: username, website, logo or platform icon, the useful combinations of them, a row of social icons with the website, custom text, or nothing. The icon row can leave out platforms and change their order. A close-up under the controls is cut from the real preview.
+
+Icon settings hold colour, size, spacing, vertical alignment and opacity. Icons use the signature text colour by default. Their owners have rules: LinkedIn allows blue, black and white, X allows black and white, and TikTok asks for no recolouring. Original brand colours follows those rules and switches to black or white where a colour would be lost on the background. A custom colour applies to Instagram and the website globe; the others stay black or white.
+
+Set the saved accounts, your display name and your logo under Style, Brand and signatures. The addresses there are for reference and are never drawn. The NiGute icon is included as the logo; replace it with your own, or remove it, there. Content that would run into a logo in the corner starts below it.
+
+Platforms, in the header, exports one ZIP with a picture for each platform you tick (NiGute-instagram.png and so on), each with that platform's saved account. Keep the current dimensions, or give each platform its own: a format already made for the platform is kept, X uses the current size, and TikTok content is fitted to its safe areas. All pictures are checked first. Content that would be cut off, or a missing username, website or logo, stops the export and is listed. The draft and its undo history do not change.
 
 ## Batch
 
-Batch accepts 1–50 objects. The original templates need a body; the others need any text they show. Fields: title, intro, body, closing, handle, category, author, source, date, pageNumber, before, after, items (text, or {"text", "done"}) and statistics ({"prefix", "value", "suffix", "label", "detail"}). Fields you leave out stay empty. A list holds up to 12 items; statistics are limited to what the chosen arrangement shows: 1 for one large number, 2 for before and after, 4 otherwise. The whole file is checked first. If anything is wrong, nothing is exported and the message names the post and the field. Fields the template does not show are listed after the export. Download a sample for the current template and arrangement inside Batch. All images use the current style and format.
+Batch accepts 1–50 objects. The original templates need a body; the others need any text they show. Fields: title, intro, body, closing, handle, category, author, source, date, pageNumber, before, after, items (text, or {"text", "done"}) and statistics ({"prefix", "value", "suffix", "label", "detail"}). Fields you leave out stay empty. A list holds up to 12 items; statistics are limited to what the chosen arrangement shows: 1 for one large number, 2 for before and after, 4 otherwise. The whole file is checked first. If anything is wrong, nothing is exported and the message names the post and the field. Text made only of formatting marks, such as *, counts as wrong, and so does null. Fields the template does not show are listed after the export, as are before and after labels without a comparison to show them in. Download a sample for the current template and arrangement inside Batch. All images use the current style and format.
 
 ## Style
 
@@ -38,9 +48,9 @@ The Style tab sets font, size, weight, colour, spacing and alignment separately 
 
 Use Node 24+ and npm install, then npm run build. Open NiGute.html. Run npm run dev to rebuild when files change and refresh the page manually. npm test checks the built script, mock canvas layouts and ZIP creation.
 
-npm run test:browser drives the built file in an installed Google Chrome. npm run examples exports examples/ the same way. Build first. BROWSER=firefox or BROWSER=webkit runs the browser tests in Playwright's own builds of those (npx playwright-core install firefox webkit). On a Mac, WebKit ignores clicks while the display sleeps.
+npm run test:browser drives the built file in an installed Google Chrome. npm run examples exports examples/ the same way, and npm run sheets draws the two signature sheets there. Build first. BROWSER=firefox or BROWSER=webkit runs the browser tests in Playwright's own builds of those (npx playwright-core install firefox webkit). On a Mac, WebKit ignores clicks while the display sleeps.
 
-test-review.mjs and test-review-browser.mjs hold regressions found in review.
+test-review.mjs and test-review-browser.mjs hold regressions found in review. test-signature.mjs and test-signature-browser.mjs cover signatures, platform exports and the second review.
 
 To add a template, describe its fields and order as a kind in templates.ts, then its design and example in a designs file. Layout, drawing, the editor, batch and the gallery follow from that.
 
@@ -51,6 +61,9 @@ To add a template, describe its fields and order as a kind in templates.ts, then
 - normalize.ts: validation of stored posts, draft migration
 - content.ts: which text a post draws; batch.ts: batch entries
 - platforms.ts, kit.ts: formats and safe areas; signatures and logo
+- logo.ts: the NiGute icon
+- social.ts: accounts, icon artwork and its colour rules; signature-panel.tsx, platform-icon.tsx: their controls
+- outputs.ts, platform-export.tsx: one post for several platforms; files.ts: saving files
 - font-list.ts: the fonts, and the weights and styles each one really has
 - fonts.ts, measure.ts, layout.ts: font loading, text measurement, wrapping and smart-fit
 - texture.ts, highlight.ts, noise.ts: seeded paper and highlighter rendering
@@ -64,4 +77,4 @@ fixtures/approved-paper.png is the approved Paper design. The browser test compa
 
 Merriweather Display is Merriweather with its optical size axis, which the browser sets from the font size. Do not fix that axis: text drawn at 88px uses 88, not the 144 maximum.
 
-Bundled fonts are in fonts/ under the SIL Open Font License 1.1; see fonts/licenses.
+Bundled fonts are in fonts/ under the SIL Open Font License 1.1; see fonts/licenses. The NiGute icon belongs to NiGute. The platform icons are from Simple Icons under CC0 1.0; see icons/. The logos remain trademarks of their owners.

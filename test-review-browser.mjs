@@ -41,11 +41,11 @@ test("review", parallel, async (t) => {
       const full = await preview(page);
       for (const fields of [["Display name"], ["Display name", "Instagram"], ["Instagram"]]) {
         for (const label of ["Display name", "Instagram"])
-          await brand.getByLabel(label).fill(fields.includes(label) ? "  " : "Name");
-        for (const field of fields) await brand.getByLabel(field).fill("");
+          await brand.getByLabel(label, { exact: true }).fill(fields.includes(label) ? "  " : "Name");
+        for (const field of fields) await brand.getByLabel(field, { exact: true }).fill("");
         assert.notEqual(await preview(page), full);
       }
-      for (const label of ["Display name", "Instagram"]) await brand.getByLabel(label).fill("");
+      for (const label of ["Display name", "Instagram"]) await brand.getByLabel(label, { exact: true }).fill("");
       const shown = await preview(page);
       await page.reload();
       await ready(page);

@@ -43,7 +43,7 @@ const textOf = (l, section) =>
   l.lines.filter((x) => x.section === section).flatMap((x) => x.parts.map((q) => q.text)).join("").replace(/\s/g, "");
 const shape = (l, type) => l.shapes.filter((s) => s.type === type);
 const named = (name, instagram = "@nigute.guides") => ({
-  ...defaultKit, name, handles: { ...defaultKit.handles, instagram },
+  ...defaultKit, logo: "", name, handles: { ...defaultKit.handles, instagram },
 });
 
 test("author header: empty, blank and markup-only names never crash", async () => {
@@ -74,7 +74,7 @@ test("lists and signatures of markup alone never crash", async () => {
     p.list.kind = kind;
     assert.equal(textOf(lay(p), "items"), "Real");
   }
-  const p = post("minimal", { signMode: "logo-username", autoHandle: false, handle: "*" });
+  const p = post("minimal", { signMode: "logo-username", signPlatform: "custom", handle: "*" });
   assert.equal(shape(lay(p, await withLogo("10x10")), "logo").length, 1);
 });
 test("long names and usernames are drawn whole, with and without a logo", async () => {
@@ -102,7 +102,7 @@ test("long names and usernames are drawn whole, with and without a logo", async 
         }
 });
 test("a signature too tall for the canvas is reported, not cut", () => {
-  const p = header({ signMode: "none", autoHandle: false, handle: "word ".repeat(40), smartFit: false, body: "line\n".repeat(14) });
+  const p = header({ signMode: "none", signPlatform: "custom", handle: "word ".repeat(40), smartFit: false, body: "line\n".repeat(14) });
   assert.notEqual(lay(p).overflow, "none");
   assert.equal(textOf(lay(p), "handle"), "word".repeat(40));
 });
@@ -117,7 +117,7 @@ test("notebook: the page number and signature never share a space", async () => 
         for (const logo of ["", "10x10", "90x10", "512x4"])
           for (const pageNumber of ["4", "Page 12 of a long notebook"])
             for (const rules of [true, false]) {
-              const p = post("notebook", { autoHandle: false, handle, signMode, pageNumber });
+              const p = post("notebook", { signPlatform: "custom", handle, signMode, pageNumber });
               p.styles.handle.align = align;
               p.page.rules = rules;
               const l = lay(p, logo ? await withLogo(logo) : defaultKit),

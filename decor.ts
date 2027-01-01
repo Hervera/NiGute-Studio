@@ -3,6 +3,7 @@ import type { Layout, Shape } from "./layout.ts";
 import { hash } from "./noise.ts";
 import { WIDTH } from "./post.ts";
 import type { Post } from "./post.ts";
+import { outlined, socials } from "./social.ts";
 
 type Canvas = CanvasRenderingContext2D;
 type Point = [number, number];
@@ -98,6 +99,20 @@ function paintShape(c: Canvas, s: Shape, logo?: HTMLImageElement) {
       c.stroke(new Path2D(icons[s.name]));
       c.restore();
       return;
+    case "social": {
+      const path = new Path2D(socials[s.network].path);
+      c.save();
+      c.globalAlpha = s.opacity;
+      c.translate(x, y);
+      c.scale(s.size / 24, s.size / 24);
+      if (outlined(s.network)) {
+        c.lineWidth = 2;
+        c.lineCap = c.lineJoin = "round";
+        c.stroke(path);
+      } else c.fill(path);
+      c.restore();
+      return;
+    }
     case "logo": {
       if (!logo) return;
       if (!s.round) {

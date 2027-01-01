@@ -1,5 +1,6 @@
 // The gallery, platforms, lists and new designs in a real browser, offline.
 import assert from "node:assert/strict";
+import { defaultKit } from "./kit.ts";
 import JSZip from "jszip/dist/jszip.min.js";
 import { platforms } from "./platforms.ts";
 import { templates } from "./templates.ts";
@@ -133,7 +134,7 @@ async function checkPlatforms() {
     assert.match(await info(page), new RegExp(`^${p.width} × ${p.height} px`));
     assert.deepEqual(
       await page.evaluate(() => {
-        const c = document.querySelector("canvas");
+        const c = document.querySelector(".frame canvas");
         return [c.width, c.height];
       }),
       [p.width, p.height],
@@ -200,22 +201,37 @@ async function checkSignatures() {
   await tab(page, "Style");
   const brand = group(page, "Brand and signatures");
   await brand.locator("summary").click();
-  await brand.getByLabel("Instagram").fill("@changed");
+  await brand.getByLabel("Instagram", { exact: true }).fill("@changed");
   await page.reload();
   await ready(page);
   assert.equal(await page.getByLabel("Username", { exact: true }).inputValue(), "@changed");
-  // Logo: nothing is drawn until one is uploaded.
+  // Logo: the NiGute icon until it is removed or replaced, also after a reload.
+  const plain = await preview(page);
   await page.getByLabel("Show", { exact: true }).selectOption("logo");
-  assert.match(await page.textContent("aside"), /No logo yet/);
+  await ready(page);
+  const included = await preview(page);
+  assert.notEqual(included, plain);
+  await tab(page, "Style");
+  await brand.locator("summary").click();
+  await brand.getByText("Remove", { exact: true }).click();
+  await page.reload();
+  await ready(page);
+  assert.match(await page.textContent("aside"), /logo was removed/);
   const bare = await preview(page);
   await tab(page, "Style");
   await brand.locator("summary").click();
+  await brand.getByText("Use the NiGute logo").click();
+  await ready(page);
+  assert.equal(await difference(page, included, await preview(page)), 0);
   await brand.locator("input[type=file]").setInputFiles({
     name: "logo.svg",
     mimeType: "image/svg+xml",
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#f00"/></svg>'),
   });
-  await brand.locator("img").waitFor();
+  await page.waitForFunction(
+    (old) => document.querySelector(".logo img").src !== old,
+    defaultKit.logo,
+  );
   await ready(page);
   const branded = await preview(page);
   assert.notEqual(branded, bare);

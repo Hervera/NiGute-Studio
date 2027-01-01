@@ -40,6 +40,11 @@ const markPairs = (line: string) =>
       (_, name, words) => String.fromCharCode(FIRST + inkNames.indexOf(name)) + words + END,
     )
     .replace(/(?<![_\w])__(?![_\s])([^_]*[^_\s])__(?![_\w])/g, `${UNDER}$1${UNDER}`);
+/** False for blanks, invisible characters and markup on its own, such as "*". */
+export const hasWords = (text: string) =>
+  /[^\p{Cc}\p{Cf}\p{Z}\uE000-\uE005\u2800\u3164]/u.test(
+    text.split("\n").map((line) => markPairs(line).replace(/\*|==/g, "")).join(""),
+  );
 // Keeps emoji and combining accents whole.
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 export const graphemes = (text: string) =>

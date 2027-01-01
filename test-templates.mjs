@@ -174,11 +174,11 @@ for (const [platform, want] of [
   ["linkedin-square", "@nigute-guides"], ["facebook-portrait", "nigute.com"], ["custom", "nigute.com"],
 ])
   assert.equal(sign({ platform }).text, want);
-assert.equal(sign({ platform: "tiktok", autoHandle: false, handle: "@me" }).text, "@me");
+assert.equal(sign({ platform: "tiktok", signPlatform: "custom", handle: "@me" }).text, "@me");
 assert.equal(sign({ signMode: "website" }).text, "nigute.com");
-assert.deepEqual(sign({ signMode: "logo" }), { text: "", logo: false });
+assert.deepEqual(sign({ signMode: "logo" }, { ...defaultKit, logo: "" }), { text: "", logo: false, icons: [] });
 const withLogo = { ...defaultKit, logo: "data:image/png;base64,AA" };
-assert.deepEqual(sign({ signMode: "logo-username" }, withLogo), { text: "@nigute.guides", logo: true });
+assert.deepEqual(sign({ signMode: "logo-username" }, withLogo), { text: "@nigute.guides", logo: true, icons: [] });
 assert.deepEqual(rows(lay(post("minimal", { signMode: "none" })), "handle"), []);
 assert.deepEqual(normalizeKit(json(withLogo)), withLogo);
 assert.deepEqual(normalizeKit({ handles: { tiktok: 5 }, logo: "javascript:x", zones: { tiktok: { caption: 9e9 } } }), defaultKit);
@@ -238,7 +238,7 @@ for (const t of templates) {
 assert.equal(batchPost(post("paper"), { body: "Only" }).title, "");
 assert.equal(batchPost(post("numbers"), { stats: [{ value: 5, label: "a" }] }).statistics[0].value, "5");
 assert.equal(batchPost(post("notebook"), { items: ["a", { text: "b", done: false }] }).items[1].done, false);
-assert.equal(batchPost({ ...post("paper"), platform: "linkedin-square" }, { body: "x", handle: "@z" }).autoHandle, false);
+assert.equal(batchPost({ ...post("paper"), platform: "linkedin-square" }, { body: "x", handle: "@z" }).signPlatform, "custom");
 for (const bad of [null, 5, {}, { body: 5 }, { body: "" }, { title: "No body" }, { body: "x", items: "a" }, { body: "x".repeat(7000) }])
   assert.equal(batchPost(post("paper"), bad), null);
 assert.equal(batchPost(post("numbers"), { intro: "Hidden here" }), null);

@@ -221,7 +221,7 @@ async function checkLongWords() {
     assert.equal(await page.locator(".warning").count(), 0);
     // No dark ink in the right-hand padding.
     const stray = await page.evaluate(() => {
-      const c = document.querySelector("canvas").getContext("2d");
+      const c = document.querySelector(".frame canvas").getContext("2d");
       const d = c.getImageData(1000, 0, 80, 1350).data;
       let n = 0;
       for (let i = 0; i < d.length; i += 4) if (d[i] < 110 && d[i + 1] < 135) n++;

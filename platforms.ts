@@ -1,8 +1,8 @@
 // Output formats, and rough guides to where each app covers the picture.
 import { unitHeight, WIDTH } from "./post.ts";
 import type { Post } from "./post.ts";
+import type { Handle } from "./social.ts";
 
-export type Handle = "instagram" | "tiktok" | "linkedin" | "website";
 export type PlatformId =
   | "instagram-portrait"
   | "instagram-square"
