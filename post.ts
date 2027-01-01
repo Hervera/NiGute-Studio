@@ -1,7 +1,23 @@
 // The post model: what is saved, what templates contain and how links behave.
-import { fitFace, weightNames } from "./font-list.ts";
+import { fitFace } from "./font-list.ts";
+import type { SignMode } from "./kit.ts";
+import type { PlatformId } from "./platforms.ts";
+import { defaultIconStyle, networks } from "./social.ts";
+import type { Handle, IconStyle, Network, SignPlatform } from "./social.ts";
 
-export type SectionKey = "title" | "intro" | "body" | "closing" | "handle";
+export type SectionKey =
+  | "title"
+  | "intro"
+  | "body"
+  | "closing"
+  | "handle"
+  | "category"
+  | "items"
+  | "author"
+  | "note"
+  | "value"
+  | "label"
+  | "detail";
 export type Align = "left" | "center" | "right";
 export type SectionStyle = {
   font: string;
@@ -14,6 +30,7 @@ export type SectionStyle = {
   align: Align;
   before: number;
   after: number;
+  uppercase: boolean;
 };
 /** Type for *emphasised* words; sizes are those used within the body. */
 export type EmphasisStyle = Pick<
@@ -35,7 +52,51 @@ export type Marker = {
   /** Pixels the stroke continues past each end of the headline. */
   extend: number;
 };
+/** Which content a design draws, and in what order; see kinds in templates.ts. */
+export type Kind =
+  | "classic"
+  | "minimal"
+  | "bold"
+  | "discovery"
+  | "notebook"
+  | "editorial"
+  | "numbers";
+export type Decor = {
+  /** Lines, icons and marks that belong to the design, not to the text. */
+  color: string;
+  /** Logo, name and username above the text. */
+  author: boolean;
+  /** Oversized opening quotation mark. */
+  quote: boolean;
+  separator: boolean;
+  /** Filled label behind the category. */
+  pill: boolean;
+  icon: IconName;
+  /** A logo on its own in a top corner. */
+  logo: "none" | "left" | "right";
+};
+export const iconNames = ["none", "bulb", "book", "star", "clock", "coin", "leaf"] as const;
+export type IconName = (typeof iconNames)[number];
+export type Page = {
+  rules: boolean;
+  /** Distance between rules; text sits on them. */
+  spacing: number;
+  color: string;
+  /** 0–100 */
+  opacity: number;
+  margin: boolean;
+};
+export type ListKind = "check" | "bullet" | "number";
+export type StatLayout = "stack" | "columns" | "single" | "compare";
 export type Design = {
+  kind: Kind;
+  anchor: "top" | "center" | "bottom";
+  /** Keeps the signature at the foot of the picture, away from the text. */
+  footer: boolean;
+  decor: Decor;
+  page: Page;
+  list: { kind: ListKind; color: string };
+  stats: { layout: StatLayout; dividers: boolean };
   styles: Record<SectionKey, SectionStyle>;
   /** Emphasis colour. */
   emphasis: string;
@@ -52,29 +113,74 @@ export type Design = {
   linkSizes: boolean;
   smartFit: boolean;
 };
-export type Post = Design & {
+export type Item = { text: string; done: boolean };
+export type Stat = {
+  prefix: string;
+  value: string;
+  suffix: string;
+  label: string;
+  detail: string;
+};
+export type Content = {
   title: string;
   /** Optional; drawn between the headline and the body. */
   intro: string;
   body: string;
   closing: string;
+  category: string;
+  author: string;
+  source: string;
+  date: string;
+  pageNumber: string;
+  items: Item[];
+  statistics: Stat[];
+  /** Captions of a before-and-after comparison. */
+  before: string;
+  after: string;
+};
+export type Post = Design & Content & {
+  /** Your own username, used when signPlatform is "custom". */
   handle: string;
+  /** Independent of the output format, unless it is "auto". */
+  signPlatform: SignPlatform;
+  /** The icon beside your own username. */
+  signIcon: "auto" | Handle;
+  signMode: SignMode;
+  signText: string;
+  /** The icons of a multi-platform signature, in order. */
+  signIcons: Network[];
+  iconStyle: IconStyle;
+  platform: PlatformId;
+  width: number;
   height: number;
+  /** Keeps text out of the areas the platform covers. */
+  fitSafe: boolean;
   /** Built-in theme id or custom template id. */
   template: string;
 };
 export type Template = { id: string; name: string; design: Design };
 
 export const WIDTH = 1080;
-export const HEIGHTS = [1350, 1080, 1920];
+/** Designs are 1080 units wide; other widths scale the whole picture. */
+export const unitHeight = (post: Pick<Post, "width" | "height">) =>
+  post.width === WIDTH ? post.height : (post.height * WIDTH) / post.width;
+export const MAX_ITEMS = 12;
+export const MAX_STATS = 4;
 export const sectionKeys: SectionKey[] = [
   "title",
   "intro",
   "body",
   "closing",
   "handle",
+  "category",
+  "items",
+  "author",
+  "note",
+  "value",
+  "label",
+  "detail",
 ];
-export const linkedKeys: SectionKey[] = ["title", "intro", "body", "closing"];
+export const linkedKeys: SectionKey[] = ["title", "intro", "body", "closing", "items"];
 const HEADLINE_INK = "#171717";
 
 export type Theme = {
@@ -133,6 +239,18 @@ const base = {
   align: "left" as Align,
   before: 0,
   after: 0,
+  uppercase: false,
+};
+/** Sections the original templates never draw, ready for the others to adapt. */
+const quiet = { ...base, color: "", lineHeight: 1.35 };
+const extraStyles = {
+  category: { ...quiet, size: 32, weight: 600, after: 36 },
+  items: { ...quiet, size: 52 },
+  author: { ...quiet, size: 36, before: 30 },
+  note: { ...quiet, size: 28, before: 30 },
+  value: { ...quiet, size: 150, weight: 700, lineHeight: 1.05 },
+  label: { ...quiet, size: 44, weight: 500 },
+  detail: { ...quiet, size: 32 },
 };
 /** Recolours a design without touching its typography or spacing. */
 export function withTheme<T extends Design>(design: T, theme: Theme): T {
@@ -151,14 +269,39 @@ export function withTheme<T extends Design>(design: T, theme: Theme): T {
       body: { ...s.body, color: theme.ink },
       closing: { ...s.closing, color: theme.ink },
       handle: { ...s.handle, color: theme.signature },
+      category: { ...s.category, color: theme.accent },
+      items: { ...s.items, color: theme.ink },
+      author: { ...s.author, color: theme.ink },
+      note: { ...s.note, color: theme.ink },
+      value: { ...s.value, color: theme.accent },
+      label: { ...s.label, color: theme.ink },
+      detail: { ...s.detail, color: theme.ink },
     },
+    decor: { ...design.decor, color: theme.accent },
+    list: { ...design.list, color: theme.accent },
   };
 }
 /** One family throughout; also the starting point for version 1 drafts. */
-function classicDesign(theme: Theme): Design {
+export function classicDesign(theme: Theme): Design {
   return withTheme(
     {
+      kind: "classic",
+      anchor: "center",
+      footer: false,
+      decor: {
+        color: "",
+        author: false,
+        quote: false,
+        separator: false,
+        pill: false,
+        icon: "none",
+        logo: "none",
+      },
+      page: { rules: false, spacing: 84, color: "#7FA3B5", opacity: 45, margin: false },
+      list: { kind: "check", color: "" },
+      stats: { layout: "stack", dividers: true },
       styles: {
+        ...extraStyles,
         title: {
           ...base,
           size: 88,
@@ -263,14 +406,39 @@ export function themeDesign(theme: Theme): Design {
     linkFonts: false,
   };
 }
+export const noContent: Content = {
+  title: "",
+  intro: "",
+  body: "",
+  closing: "",
+  category: "",
+  author: "",
+  source: "",
+  date: "",
+  pageNumber: "",
+  items: [],
+  statistics: [],
+  before: "Before",
+  after: "After",
+};
 export const initial: Post = {
   ...themeDesign(themes[0]),
+  ...noContent,
   title: "Before 2027 begins,",
   intro: "take a moment and ask yourself:",
   body: "What should I *stop* doing?\n\nWhat should I *continue* doing?\n\nWhat should I finally *start* doing?",
   closing: "Be honest with yourself.",
   handle: "@nigute.guides",
+  signPlatform: "auto",
+  signIcon: "auto",
+  signMode: "username",
+  signText: "",
+  signIcons: [...networks],
+  iconStyle: defaultIconStyle,
+  platform: "instagram-portrait",
+  width: 1080,
   height: 1350,
+  fitSafe: false,
   template: "paper",
 };
 
@@ -362,28 +530,22 @@ export function setMarker<T extends Design>(design: T, on: boolean): T {
     ? editSection(next, "title", { color: to })
     : next;
 }
+const contentKeys = Object.keys(noContent) as (keyof Content)[];
+export const contentOf = (post: Post) =>
+  Object.fromEntries(contentKeys.map((k) => [k, post[k]])) as Content;
 export function designOf(post: Post): Design {
-  const { title, intro, body, closing, handle, height, template, ...design } = post;
-  return design;
+  const design: Partial<Post> = { ...post };
+  for (const key of [
+    ...contentKeys,
+    "handle", "signPlatform", "signIcon", "signMode", "signText", "signIcons", "iconStyle",
+    "platform", "width", "height", "fitSafe", "template",
+  ] as const)
+    delete design[key];
+  return design as Design;
 }
-
-type Loose = Record<string, unknown>;
-const obj = (v: unknown): Loose =>
-  v && typeof v === "object" && !Array.isArray(v) ? (v as Loose) : {};
-const num = (v: unknown, fallback: number, min: number, max: number) =>
-  typeof v === "number" && Number.isFinite(v)
-    ? Math.min(max, Math.max(min, v))
-    : fallback;
-const bool = (v: unknown, fallback: boolean) =>
-  typeof v === "boolean" ? v : fallback;
-const str = (v: unknown, fallback: string) =>
-  typeof v === "string" ? v : fallback;
-const hex = (v: unknown, fallback: string) =>
-  typeof v === "string" && /^#[\da-f]{6}$/i.test(v) ? v : fallback;
-
 export const limits = {
-  size: [16, 200],
-  letterSpacing: [-5, 20],
+  size: [16, 320],
+  letterSpacing: [-12, 20],
   lineHeight: [0.8, 2.5],
   space: [0, 300],
   padX: [0, 300],
@@ -395,142 +557,5 @@ export const limits = {
   offset: [-60, 60],
   extend: [0, 90],
   intensity: [0, 100],
+  spacing: [40, 160],
 } as const satisfies Record<string, readonly [number, number]>;
-
-const family = (v: unknown, fallback: string) =>
-  str(v, fallback).replace(/["\\;]/g, "") || fallback;
-const weightOf = (v: unknown, fallback: number) =>
-  typeof v === "number" && Object.hasOwn(weightNames, v) ? v : fallback;
-
-/** Fills gaps and clamps bad values so any stored design is safe to render. */
-export function normalizeDesign(value: unknown, d: Design): Design {
-  const v = obj(value),
-    styles = obj(v.styles),
-    m = obj(v.marker),
-    t = obj(v.texture);
-  const section = (key: SectionKey, f = d.styles[key]): SectionStyle => {
-    const s = obj(styles[key]);
-    return fitFace({
-      font: family(s.font, f.font),
-      size: num(s.size, f.size, ...limits.size),
-      weight: weightOf(s.weight, f.weight),
-      italic: bool(s.italic, f.italic),
-      color: hex(s.color, f.color),
-      letterSpacing: num(s.letterSpacing, f.letterSpacing, ...limits.letterSpacing),
-      lineHeight: num(s.lineHeight, f.lineHeight, ...limits.lineHeight),
-      align: (["left", "center", "right"] as unknown[]).includes(s.align)
-        ? (s.align as Align)
-        : f.align,
-      before: num(s.before, f.before, ...limits.space),
-      after: num(s.after, f.after, ...limits.space),
-    });
-  };
-  const body = section("body");
-  // Designs saved before emphasis had its own type followed the body.
-  const e = obj(v.emphasisStyle),
-    own = v.emphasisStyle ? d.emphasisStyle : { ...body, weight: 700, italic: true };
-  return {
-    styles: {
-      title: section("title"),
-      // Designs saved before introductions existed get one matching their body.
-      intro: section("intro", {
-        ...d.styles.intro,
-        font: body.font,
-        color: body.color,
-        align: body.align,
-        size: v.linkSizes === true ? body.size : Math.round(body.size * 0.85),
-      }),
-      body,
-      closing: section("closing"),
-      handle: section("handle"),
-    },
-    emphasis: hex(v.emphasis, d.emphasis),
-    emphasisStyle: fitFace({
-      inherit: v.emphasisStyle ? bool(e.inherit, d.emphasisStyle.inherit) : true,
-      font: family(e.font, own.font),
-      size: num(e.size, own.size, ...limits.size),
-      weight: weightOf(e.weight, own.weight),
-      italic: bool(e.italic, own.italic),
-      letterSpacing: num(e.letterSpacing, own.letterSpacing, ...limits.letterSpacing),
-    }),
-    marker: {
-      on: bool(m.on, d.marker.on),
-      color: hex(m.color, d.marker.color),
-      opacity: num(m.opacity, d.marker.opacity, ...limits.opacity),
-      thickness: num(m.thickness, d.marker.thickness, ...limits.thickness),
-      offset: num(m.offset, d.marker.offset, ...limits.offset),
-      extend: num(m.extend, d.marker.extend, ...limits.extend),
-    },
-    background: hex(v.background, d.background),
-    texture: {
-      on: bool(t.on, d.texture.on),
-      intensity: num(t.intensity, d.texture.intensity, ...limits.intensity),
-    },
-    padX: num(v.padX, d.padX, ...limits.padX),
-    padY: num(v.padY, d.padY, ...limits.padY),
-    // Designs saved before this setting existed were exactly centred.
-    offsetY: num(v.offsetY, 0, ...limits.offsetY),
-    paragraphGap: num(v.paragraphGap, d.paragraphGap, ...limits.paragraphGap),
-    linkFonts: bool(v.linkFonts, d.linkFonts),
-    linkSizes: bool(v.linkSizes, d.linkSizes),
-    smartFit: bool(v.smartFit, d.smartFit),
-  };
-}
-function content(v: Loose) {
-  return {
-    title: str(v.title, initial.title),
-    // Never guessed from the body: older posts simply have none.
-    intro: str(v.intro, ""),
-    body: str(v.body, initial.body),
-    closing: str(v.closing, initial.closing),
-    handle: str(v.handle, initial.handle),
-    height: HEIGHTS.includes(v.height as number)
-      ? (v.height as number)
-      : initial.height,
-  };
-}
-export function normalizePost(value: unknown): Post {
-  const v = obj(value),
-    template = str(v.template, "paper"),
-    theme = themes.find((t) => t.id === template) ?? themes[0];
-  return {
-    ...normalizeDesign(v, themeDesign(theme)),
-    ...content(v),
-    template,
-  };
-}
-/**
- * Converts a version 1 draft. Text, theme and format always carry over. Style
- * values the user had changed are kept; untouched ones get the new defaults.
- */
-export function migrateV1(value: unknown): Post {
-  const v = obj(value),
-    theme = themes[v.theme as number] ?? themes[0];
-  // The mixed Paper fonts are tuned for each other, not for a chosen family.
-  const chosen = typeof v.font === "string" && v.font !== "Georgia";
-  let post: Post = {
-    ...(chosen ? classicDesign(theme) : themeDesign(theme)),
-    ...content(v),
-    template: theme.id,
-  };
-  if (chosen) post = editSection(post, "title", { font: v.font as string });
-  if (typeof v.size === "number" && v.size !== 60) {
-    const size = num(v.size, 60, 30, 90);
-    for (const [key, ratio] of [
-      ["title", 1.45],
-      ["intro", 0.85],
-      ["body", 1],
-      ["closing", 1.04],
-      ["handle", 0.58],
-    ] as const)
-      post = editSection(post, key, { size: Math.round(size * ratio) });
-    post = editEmphasis(post, { size });
-  }
-  if (v.center === true)
-    for (const key of sectionKeys)
-      post = editSection(post, key, { align: "center" });
-  if (v.marker === false) post = setMarker(post, false);
-  if (v.grain === false)
-    post = { ...post, texture: { ...post.texture, on: false } };
-  return normalizePost(post);
-}

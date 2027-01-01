@@ -53,34 +53,46 @@ function paperRelief() {
   return (relief = out);
 }
 
-let cached: { key: string; image: ImageData } | undefined;
+// A few sheets, so gallery previews do not evict the one being edited.
+const sheets = new Map<string, ImageData>();
+/** Larger pictures mirror the sheet at its edges, which leaves no seam. */
+const mirrored = (n: number, size: number) => {
+  const m = n % (size * 2);
+  return m < size ? m : size * 2 - 1 - m;
+};
 export function paintPaper(
   c: CanvasRenderingContext2D,
+  width: number,
   height: number,
   background: string,
   intensity: number,
 ) {
   if (!intensity) {
     c.fillStyle = background;
-    c.fillRect(0, 0, WIDTH, height);
+    c.fillRect(0, 0, width, height);
     return;
   }
-  const key = [height, background, intensity].join();
-  if (cached?.key !== key) {
-    const image = c.createImageData(WIDTH, height),
-      data = image.data,
+  const key = [width, height, background, intensity].join();
+  let image = sheets.get(key);
+  if (!image) {
+    image = c.createImageData(width, height);
+    const data = image.data,
       field = paperRelief(),
       [r, g, b] = rgb(background),
       k = intensity / 50;
-    for (let i = 0, p = 0; p < data.length; i++, p += 4) {
-      const v = field[i] * k;
-      // Paper shadows are warm: blue falls away faster than red.
-      data[p] = r + v * 0.75;
-      data[p + 1] = g + v * 0.95;
-      data[p + 2] = b + v * 1.25;
-      data[p + 3] = 255;
+    for (let y = 0, p = 0; y < height; y++) {
+      const row = mirrored(y, MAX_HEIGHT) * WIDTH;
+      for (let x = 0; x < width; x++, p += 4) {
+        const v = field[row + mirrored(x, WIDTH)] * k;
+        // Paper shadows are warm: blue falls away faster than red.
+        data[p] = r + v * 0.75;
+        data[p + 1] = g + v * 0.95;
+        data[p + 2] = b + v * 1.25;
+        data[p + 3] = 255;
+      }
     }
-    cached = { key, image };
+    if (sheets.size > 3) sheets.delete(sheets.keys().next().value!);
+    sheets.set(key, image);
   }
-  c.putImageData(cached.image, 0, 0);
+  c.putImageData(image, 0, 0);
 }

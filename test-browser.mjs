@@ -1,74 +1,22 @@
 // Drives the built NiGute.html in an installed Google Chrome, offline.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright-core";
 import JSZip from "jszip/dist/jszip.min.js";
-
-const url = new URL("NiGute.html", import.meta.url).href;
-const browser = await chromium.launch({ channel: "chrome" });
-const errors = [];
-async function open(storage = {}) {
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    offline: true,
-  });
-  context.setDefaultTimeout(5000);
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  page.on("dialog", (d) => d.accept());
-  page.on("request", (r) => {
-    if (/^https?:/.test(r.url())) errors.push("network: " + r.url());
-  });
-  await page.goto(url);
-  if (Object.keys(storage).length) {
-    await page.evaluate((s) => {
-      localStorage.clear();
-      for (const k in s) localStorage.setItem(k, JSON.stringify(s[k]));
-    }, storage);
-    await page.reload();
-  }
-  await ready(page);
-  return page;
-}
-const ready = (page) => page.waitForSelector(".stage small:has-text('1080 ×')");
-const info = (page) => page.textContent(".stage small");
-const draft = (page) =>
-  page.evaluate(() => JSON.parse(localStorage.getItem("nigute-studio-v2")));
-const preview = (page) =>
-  page.evaluate(() => document.querySelector("canvas").toDataURL());
-// Chrome can take seconds to encode its first PNG on a busy machine.
-const download = async (page, act) => {
-  const [d] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), act()]);
-  return readFile(await d.path());
-};
-/** Compares decoded pixels, returning how many channel values differ. */
-const difference = (page, a, b) =>
-  page.evaluate(
-    async (sources) => {
-      const [x, y] = await Promise.all(
-        sources.map(async (src) => {
-          const i = new Image();
-          i.src = src;
-          await i.decode();
-          const c = new OffscreenCanvas(i.width, i.height).getContext("2d");
-          c.drawImage(i, 0, 0);
-          return c.getImageData(0, 0, i.width, i.height).data;
-        }),
-      );
-      if (x.length !== y.length) return Infinity;
-      let n = 0;
-      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) n++;
-      return n;
-    },
-    [a, b],
-  );
-const asUrl = (buffer) => "data:image/png;base64," + buffer.toString("base64");
-const tab = (page, name) => page.click(`nav button:has-text("${name}")`);
-const group = (page, name) =>
-  page.locator("details", {
-    has: page.locator("summary", { hasText: new RegExp(`^${name}$`) }),
-  });
+import {
+  asUrl,
+  browser,
+  difference,
+  download,
+  draft,
+  engine,
+  errors,
+  group,
+  info,
+  open,
+  preview,
+  ready,
+  tab,
+} from "./test-page.mjs";
 
 const page = await open();
 
@@ -89,7 +37,7 @@ const faces = await page.evaluate(async () => {
   }
   return { count: all.filter((f) => f.status === "loaded").length, same };
 });
-assert.deepEqual(faces, { count: 138, same: [] });
+assert.deepEqual(faces, { count: 148, same: [] });
 
 // The original example: chosen sizes kept, one line per question.
 assert.equal(await info(page), "1080 × 1350 px");
@@ -133,8 +81,12 @@ assert.equal(await difference(page, shown, asUrl(first)), 0);
 await page.click("dialog [aria-label=Close]");
 
 // Formats and themes.
-for (const height of ["1080", "1920", "1350"]) {
-  await page.selectOption("[aria-label=Format]", height);
+for (const [platform, height] of [
+  ["instagram-square", 1080],
+  ["instagram-story", 1920],
+  ["instagram-portrait", 1350],
+]) {
+  await page.selectOption("[aria-label=Platform]", platform);
   assert.equal(await info(page), `1080 × ${height} px`);
 }
 for (const name of ["Lagoon", "Blush", "Midnight", "Paper"]) {
@@ -188,11 +140,11 @@ assert.deepEqual(
   ["Mine", "Mine copy"],
 );
 await templates.locator("button:has-text('Delete')").click();
-assert.equal(await templates.locator("option").count(), 5);
+assert.equal(await templates.locator("option").count(), 11);
 await templates.locator("select").selectOption("paper");
 await ready(page);
 assert.equal(await difference(page, shown, await preview(page)), 0);
-await page.selectOption("[aria-label=Format]", "1080");
+await page.selectOption("[aria-label=Platform]", "instagram-square");
 await page.locator("details summary", { hasText: "Spacing" }).click();
 await page.getByLabel("Horizontal padding (px)", { exact: true }).fill("200");
 await page.click("text=Reset style to template defaults");
@@ -201,7 +153,7 @@ assert.equal(now.padX, 88);
 assert.equal(now.height, 1080);
 
 // Smart-fit and overflow in real type.
-await page.selectOption("[aria-label=Format]", "1350");
+await page.selectOption("[aria-label=Platform]", "instagram-portrait");
 await tab(page, "Content");
 await page.fill("#body", "What should I finally start doing it?");
 assert.match(await info(page), /Smart-fit/);
@@ -248,8 +200,10 @@ async function checkDuplicate() {
   const copy = await templates.inputValue();
   assert.match(copy, /^custom-/);
   await templates.selectOption("midnight");
+  await ready(page);
   assert.notEqual(await preview(page), edited);
   await templates.selectOption(copy);
+  await ready(page);
   assert.equal((await draft(page)).background, "#E0F0FF");
   assert.equal(await difference(page, edited, await preview(page)), 0);
   // The template it came from is unchanged.
@@ -267,7 +221,7 @@ async function checkLongWords() {
     assert.equal(await page.locator(".warning").count(), 0);
     // No dark ink in the right-hand padding.
     const stray = await page.evaluate(() => {
-      const c = document.querySelector("canvas").getContext("2d");
+      const c = document.querySelector(".frame canvas").getContext("2d");
       const d = c.getImageData(1000, 0, 80, 1350).data;
       let n = 0;
       for (let i = 0; i < d.length; i += 4) if (d[i] < 110 && d[i + 1] < 135) n++;
@@ -317,6 +271,8 @@ async function checkOldDraft() {
 }
 /** The approved design, pixel for pixel. */
 async function checkApproved(page, shown) {
+  // Every engine smooths text differently; the image is from Chrome.
+  if (engine !== "chrome") return console.log(`Approved image not compared in ${engine}`);
   const approved = await readFile(new URL("fixtures/approved-paper.png", import.meta.url));
   assert.equal(await difference(page, shown, asUrl(approved)), 0, "differs from the approved image");
 }

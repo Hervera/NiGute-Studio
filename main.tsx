@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import type { CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Download,
-  Highlighter,
-  Italic,
+  LayoutGrid,
   Layers,
   Check,
   RotateCcw,
@@ -15,60 +15,62 @@ import {
   SlidersHorizontal,
   Undo2,
   Redo2,
+  Share2,
 } from "lucide-react";
 import JSZip from "jszip/dist/jszip.min.js";
+import { batchPost, batchProblem, batchSample, batchUnused, captionHint } from "./batch.ts";
+import { ContentPanel } from "./content-panel.tsx";
+import { correctInks } from "./contrast.ts";
+import { png, save } from "./files.ts";
 import { ensureFonts, fontNotice, fontsReady } from "./fonts.ts";
+import { Gallery } from "./gallery.tsx";
 import { useHistory } from "./history.ts";
 import type { Layout } from "./layout.ts";
-import { initial, themes, withTheme } from "./post.ts";
-import type { Post } from "./post.ts";
+import { cutOff as cutOffNotice } from "./outputs.ts";
+import { PlatformExport } from "./platform-export.tsx";
+import { PHONE_WIDTH, PlatformBar, SafeAreas } from "./platform-bar.tsx";
+import { safeProblem } from "./platforms.ts";
+import { initial, noContent, WIDTH } from "./post.ts";
+import type { Post, SectionKey } from "./post.ts";
 import { contrastNotice, draw } from "./render.ts";
 import {
   loadDraft,
+  loadFavourites,
+  loadKit,
   loadTemplates,
   saveDraft,
+  saveFavourites,
+  saveKit,
   saveTemplates,
 } from "./storage.ts";
 import { StylePanel } from "./style-panel.tsx";
-function save(blob: Blob, name: string) {
-  const a = document.createElement("a");
-  a.download = name;
-  a.href = URL.createObjectURL(blob);
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-}
-function png(c: HTMLCanvasElement) {
-  return new Promise<Blob>((yes, no) =>
-    c.toBlob((b) => (b ? yes(b) : no(Error("Export failed")))),
-  );
-}
-const sample = [
-  {
-    title: initial.title,
-    intro: initial.intro,
-    body: initial.body,
-    closing: initial.closing,
-  },
-  {
-    title: "Small expenses add up.",
-    body: "$5 a day is *$1,825* a year.\n\n$10 a day is *$3,650* a year.",
-    closing: "Which habit is worth keeping?",
-  },
-];
+import { applyScheme, hasContent, kindOf } from "./templates.ts";
+const sizeNames: Partial<Record<SectionKey, string>> = {
+  title: "headline",
+  intro: "intro",
+  body: "body",
+  items: "list",
+  label: "labels",
+  closing: "closing",
+};
 function App() {
   const { value: p, edit: change, ...history } = useHistory(loadDraft);
   const [layout, setLayout] = useState<Layout | null>(null),
     [notice, setNotice] = useState(""),
     [templates, setTemplates] = useState(loadTemplates),
+    [favourites, setFavourites] = useState(loadFavourites),
+    [kit, setKit] = useState(loadKit),
+    [browsing, browse] = useState(false),
+    [guides, showGuides] = useState(false),
+    [phone, showPhone] = useState(false),
     [style, tab] = useState(false),
     [status, msg] = useState(""),
     [saved, stored] = useState(false),
-    [busy, wait] = useState(false);
+    [busy, wait] = useState(false),
+    [platformsOpen, exporting] = useState(false);
   const cv = useRef<HTMLCanvasElement>(null),
-    area = useRef<HTMLTextAreaElement>(null),
-    dialog = useRef<HTMLDialogElement>(null);
+    dialog = useRef<HTMLDialogElement>(null),
+    outputs = useRef<HTMLDialogElement>(null);
   function update(next: (post: Post) => Post, tag?: string) {
     change(next, tag);
     msg("");
@@ -79,14 +81,14 @@ function App() {
   useLayoutEffect(() => {
     let current = true;
     const paint = () => {
-      setLayout(draw(cv.current!, p));
-      setNotice(fontNotice(p));
+      setLayout(draw(cv.current!, p, kit));
+      setNotice(fontNotice(p, kit));
     };
     // Never measure or paint with a fallback: wait until the faces are ready.
-    if (fontsReady(p)) paint();
+    if (fontsReady(p, kit)) paint();
     else {
       setLayout(null);
-      ensureFonts(p).then(
+      ensureFonts(p, kit).then(
         () => current && paint(),
         () => current && setNotice("A font could not be loaded."),
       );
@@ -95,11 +97,16 @@ function App() {
     return () => {
       current = false;
     };
-  }, [p]);
+  }, [p, kit]);
+  const storeTemplates = (list: typeof templates) => {
+    if (!saveTemplates(list)) return false;
+    setTemplates(list);
+    return true;
+  };
   const { undo, redo } = history;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || dialog.current?.open) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || document.querySelector("dialog[open]")) return;
       const k = e.key.toLowerCase();
       if (k !== "z" && !(k === "y" && e.ctrlKey)) return;
       e.preventDefault();
@@ -112,36 +119,24 @@ function App() {
   const cutOff = layout?.overflow === "canvas";
   const warning = !layout
     ? ""
-    : cutOff
+    : layout.artworkCut
+      ? "Something would be cut off: " + cutOffNotice(p, layout)
+      : cutOff
       ? `Content is too ${layout.sides.x ? "wide" : "tall"} for the canvas and would be cut off. Shorten the text, reduce sizes or ${layout.sides.x ? "increase horizontal padding" : "spacing"}` +
         (p.smartFit ? "." : ", or turn on Smart-fit.")
       : layout.overflow === "padding"
         ? `Content runs into the ${layout.sides.y ? "vertical" : "horizontal"} padding.`
         : "";
-  const contrastWarning = layout ? contrastNotice(p, layout) : "";
-  function format(symbol: string) {
-    const t = area.current!,
-      a = t.selectionStart,
-      b = t.selectionEnd,
-      v = t.value;
-    if (a === b) {
-      msg("Select a word or phrase in the body first.");
-      t.focus();
-      return;
-    }
-    const l = symbol.length,
-      undo = v.slice(a - l, a) === symbol && v.slice(b, b + l) === symbol;
-    const start = undo ? a - l : a + l;
-    edit({
-      body: undo
-        ? v.slice(0, a - l) + v.slice(a, b) + v.slice(b + l)
-        : v.slice(0, a) + symbol + v.slice(a, b) + symbol + v.slice(b),
-    });
-    requestAnimationFrame(() => {
-      t.focus();
-      t.setSelectionRange(start, start + b - a);
-    });
-  }
+  const warnings = warning ? [warning] : [];
+  const { schemes } = kindOf(p);
+  const contrastWarning = layout ? contrastNotice(p, layout) : "",
+    correction = layout ? correctInks(p, layout) : {},
+    safeWarning = p.fitSafe ? safeProblem(p, kit.zones) : "";
+  if (safeWarning) warnings.push(safeWarning + " Until then content is not fitted to them.");
+  if (contrastWarning) warnings.push(contrastWarning);
+  if (notice) warnings.push(notice);
+  // Text is measured in units of a picture 1080 wide, whatever its real size.
+  const smallest = Math.min(...(layout?.lines ?? []).map((l) => l.size)) * (PHONE_WIDTH / WIDTH);
   async function batch(file: File) {
     wait(true);
     msg("");
@@ -149,53 +144,57 @@ function App() {
       const items = JSON.parse(await file.text());
       if (!Array.isArray(items) || !items.length || items.length > 50)
         throw Error("Choose an array of 1–50 posts.");
+      if (safeWarning) throw Error(safeWarning);
+      // Everything is checked before anything is drawn, so a file is never half used.
+      const problems = items.flatMap((v, i) => {
+        const problem = batchProblem(p, v);
+        return problem ? [`Post ${i + 1}: ${problem}`] : [];
+      });
+      if (problems.length)
+        throw Error(
+          [
+            "Nothing was exported. Correct the file and try again.",
+            ...problems.slice(0, 6),
+            ...(problems.length > 6 ? [`And ${problems.length - 6} more.`] : []),
+          ].join("\n"),
+        );
       const zip = new JSZip(),
-        el = document.createElement("canvas");
+        el = document.createElement("canvas"),
+        notes: string[] = [];
       for (const [i, v] of items.entries()) {
-        if (
-          !v ||
-          typeof v.body !== "string" ||
-          !v.body.trim() ||
-          ["title", "intro", "closing", "handle"].some(
-            (k) => k in v && typeof v[k] !== "string",
-          ) ||
-          JSON.stringify(v).length > 6000
-        )
-          throw Error("Check the text fields in post " + (i + 1));
-        const post = {
-          ...p,
-          title: v.title ?? "",
-          intro: v.intro ?? "",
-          body: v.body,
-          closing: v.closing ?? "",
-          handle: v.handle ?? p.handle,
-        };
-        await ensureFonts(post);
-        if (draw(el, post).overflow === "canvas")
-          throw Error("Shorten post " + (i + 1));
+        const post = batchPost(p, v)!,
+          unused = batchUnused(p, v);
+        await ensureFonts(post, kit);
+        const drawn = draw(el, post, kit);
+        if (drawn.overflow === "canvas")
+          throw Error(
+            drawn.artworkCut
+              ? `Post ${i + 1}: ${cutOffNotice(post, drawn)} Nothing was exported.`
+              : "Shorten post " + (i + 1),
+          );
+        if (unused.length)
+          notes.push(`Post ${i + 1}: this template does not show ${unused.join(", ")}.${captionHint(unused)}`);
+        const faint = contrastNotice(post, drawn);
+        if (faint) notes.push(`Post ${i + 1}: ${faint}`);
         zip.file(
           "NiGute-" + String(i + 1).padStart(2, "0") + ".png",
           await png(el),
         );
       }
       save(await zip.generateAsync({ type: "blob" }), "NiGute-posts.zip");
-      msg(items.length + " posts exported.");
+      msg(
+        [
+          items.length + " posts exported.",
+          ...notes.slice(0, 6),
+          ...(notes.length > 6 ? [`And ${notes.length - 6} more notes.`] : []),
+        ].join("\n"),
+      );
     } catch (e) {
       msg(e instanceof Error ? e.message : "Check your JSON file.");
     } finally {
       wait(false);
     }
   }
-  const field = (name: "title" | "intro" | "closing" | "handle", label: string) => (
-    <label>
-      {label}
-      <input
-        value={p[name]}
-        maxLength={200}
-        onChange={(e) => edit({ [name]: e.target.value }, name)}
-      />
-    </label>
-  );
   return (
     <>
       <header>
@@ -216,8 +215,18 @@ function App() {
           Batch
         </button>
         <button
+          disabled={!layout || !hasContent(p)}
+          onClick={() => {
+            exporting(true);
+            outputs.current!.showModal();
+          }}
+        >
+          <Share2 />
+          Platforms
+        </button>
+        <button
           className="primary"
-          disabled={!layout || cutOff || !(p.title + p.intro + p.body + p.closing).trim()}
+          disabled={!layout || cutOff || !hasContent(p)}
           onClick={async () => {
             try {
               save(await png(cv.current!), "NiGute-post.png");
@@ -255,7 +264,7 @@ function App() {
               title="New post"
               onClick={() => {
                 if (confirm("Clear text and keep the design?"))
-                  edit({ title: "", intro: "", body: "", closing: "" });
+                  edit({ ...noContent, before: p.before, after: p.after });
               }}
             >
               <Plus />
@@ -273,41 +282,19 @@ function App() {
             </button>
           </nav>
           {!style ? (
-            <>
-              {field("title", "Headline")}
-              {field("intro", "Introduction (optional)")}
-              <section className="tools">
-                <label htmlFor="body">Body</label>
-                <button title="Toggle emphasis" onClick={() => format("*")}>
-                  <Italic />
-                  Emphasis
-                </button>
-                <button title="Toggle highlight" onClick={() => format("==")}>
-                  <Highlighter />
-                  Highlight
-                </button>
-              </section>
-              <textarea
-                id="body"
-                ref={area}
-                value={p.body}
-                maxLength={3000}
-                onChange={(e) => edit({ body: e.target.value }, "body")}
-              />
-              <small>Select text above to format it.</small>
-              {field("closing", "Closing line")}
-              {field("handle", "Signature")}
-            </>
+            <ContentPanel post={p} edit={edit} kit={kit} picture={{ canvas: cv, layout }} notify={msg} />
           ) : (
             <StylePanel
               post={p}
               edit={update}
               templates={templates}
-              setTemplates={(list) => {
-                if (!saveTemplates(list)) return false;
-                setTemplates(list);
-                return true;
+              setTemplates={storeTemplates}
+              kit={kit}
+              setKit={(next) => {
+                setKit(next);
+                if (!saveKit(next)) msg("The brand settings could not be saved in this browser.");
               }}
+              browse={() => browse(true)}
               notify={msg}
             />
           )}
@@ -324,74 +311,110 @@ function App() {
           {!dialog.current?.open && status && <p role="status">{status}</p>}
         </aside>
         <article>
-          <section>
+          <section className="top">
             <h3>Live preview</h3>
-            <select
-              aria-label="Format"
-              value={p.height}
-              onChange={(e) => edit({ height: +e.target.value })}
-            >
-              <option value={1350}>Portrait · 4:5</option>
-              <option value={1080}>Square · 1:1</option>
-              <option value={1920}>Story · 9:16</option>
-            </select>
+          <PlatformBar
+            post={p}
+            edit={edit}
+            kit={kit}
+            setKit={(next) => {
+              setKit(next);
+              saveKit(next);
+            }}
+            guides={guides}
+            showGuides={showGuides}
+            phone={phone}
+            showPhone={showPhone}
+          />
           </section>
           <div className="stage">
-            <canvas
-              aria-label="Post preview"
-              ref={cv}
-              style={{
-                width:
-                  "min(100%, (100dvh - 284px) * " +
-                  1080 / p.height +
-                  ", 570px)",
-              }}
-            />
+            <div
+              className={phone ? "frame phone" : "frame"}
+              style={{ "--ratio": p.width / p.height, "--phone": PHONE_WIDTH + "px" } as CSSProperties}
+            >
+              <canvas aria-label="Post preview" ref={cv} />
+              {guides && <SafeAreas platform={p.platform} kit={kit} />}
+            </div>
             <small>
               {layout
-                ? "1080 × " +
+                ? p.width +
+                  " × " +
                   p.height +
                   " px" +
                   (layout.fitted
-                    ? " · Smart-fit: headline " +
-                      layout.sizes.title +
-                      (p.intro.trim() ? ", intro " + layout.sizes.intro : "") +
-                      ", body " +
-                      layout.sizes.body +
-                      ", closing " +
-                      layout.sizes.closing +
+                    ? " · Smart-fit: " +
+                      (Object.keys(sizeNames) as SectionKey[])
+                        .filter((k) => layout.lines.some((l) => l.section === k))
+                        .map((k) => sizeNames[k] + " " + layout.sizes[k])
+                        .join(", ") +
                       " px"
                     : "")
                 : "Loading fonts…"}
             </small>
-            {(warning || contrastWarning || notice) && (
-              <p className="warning" role="alert">
-                {[warning, contrastWarning, notice].filter(Boolean).join(" ")}
-              </p>
+            {phone && layout && (
+              <small>
+                Phone preview, {PHONE_WIDTH} px wide
+                {Number.isFinite(smallest) && ` · smallest text ${Math.round(smallest)} px`}. The
+                export keeps its full size.
+              </small>
+            )}
+            {warnings.length > 0 && (
+              <div className="warning" role="alert">
+                {warnings.join(" ")}
+                {Object.keys(correction).length > 0 && (
+                  <button onClick={() => edit(correction)}>Use readable word colours</button>
+                )}
+              </div>
             )}
           </div>
           <footer>
-            {themes.map((t) => (
-              <button
-                key={t.id}
-                aria-pressed={t.id === p.template}
-                onClick={() =>
-                  update((post) => ({
-                    ...withTheme(post, t),
-                    template: t.id,
-                  }))
-                }
-              >
-                <b style={{ background: t.background, color: t.ink }}>
-                  A<i style={{ color: t.accent }}>a</i>
-                </b>
-                {t.name}
-                {t.id === p.template && <Check />}
-              </button>
-            ))}
+            <button className="all" onClick={() => browse(true)}>
+              <LayoutGrid />
+              Templates
+            </button>
+            {schemes.length > 1 &&
+              schemes.map((t) => {
+                const active = p.kind === "classic"
+                  ? t.id === p.template
+                  : t.background === p.background &&
+                      t.accent === p.emphasis &&
+                      t.ink === p.styles.body.color;
+                return (
+                  <button
+                    key={t.id}
+                    aria-pressed={active}
+                    onClick={() => update((post) => applyScheme(post, t))}
+                  >
+                    <b style={{ background: t.background, color: t.ink }}>
+                      A<i style={{ color: t.accent }}>a</i>
+                    </b>
+                    {t.name}
+                    {active && <Check />}
+                  </button>
+                );
+              })}
           </footer>
         </article>
       </main>
+      <Gallery
+        open={browsing}
+        onClose={() => browse(false)}
+        post={p}
+        kit={kit}
+        edit={update}
+        templates={templates}
+        setTemplates={storeTemplates}
+        favourites={favourites}
+        setFavourites={(ids) => {
+          setFavourites(ids);
+          saveFavourites(ids);
+        }}
+      />
+      <dialog ref={outputs} onClose={() => exporting(false)}>
+        {platformsOpen && (
+          <PlatformExport post={p} kit={kit} close={() => outputs.current!.close()} />
+        )}
+      </dialog>
       <dialog ref={dialog} onClose={() => msg("")}>
         <section>
           <h2>Batch export</h2>
@@ -400,12 +423,12 @@ function App() {
           </button>
         </section>
         <p>
-          Use your current style and format for up to 50 posts. Each JSON entry
-          needs a body. Title, intro, closing and handle are optional.
+          Use your current style and format for up to 50 posts. The sample file
+          lists the fields of your current template.
         </p>
         <button
           onClick={() =>
-            save(new Blob([JSON.stringify(sample, null, 2)]), "sample.json")
+            save(new Blob([JSON.stringify(batchSample(p), null, 2)]), "sample.json")
           }
         >
           <ImageDown />

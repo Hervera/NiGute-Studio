@@ -1,5 +1,8 @@
-import { bundledFonts } from "./font-list.ts";
-import { emphasisIn, sectionKeys } from "./post.ts";
+import { bundledFonts, fitFace } from "./font-list.ts";
+import { drawnText } from "./content.ts";
+import { defaultKit, loadLogo, logoReady, needsLogo } from "./kit.ts";
+import type { Kit } from "./kit.ts";
+import { emphasisIn } from "./post.ts";
 import type { Post, SectionStyle } from "./post.ts";
 
 export function fontSpec(
@@ -9,30 +12,35 @@ export function fontSpec(
   return `${s.italic ? "italic " : ""}${s.weight} ${size}px "${s.font}", serif`;
 }
 /** Every font face a post draws with, and the characters drawn in it. */
-export function requiredFonts(post: Post) {
+export function requiredFonts(post: Post, kit = defaultKit) {
   const need = new Map<string, string>();
-  for (const key of sectionKeys) {
-    const text = post[key],
-      s = post.styles[key];
-    if (!text.trim()) continue;
+  for (const { key, text, style } of drawnText(post, kit)) {
+    const s = fitFace({ ...post.styles[key], ...style });
     for (const style of text.includes("*") ? [s, emphasisIn(post, key)] : [s]) {
       const spec = fontSpec(style, 40);
-      need.set(spec, (need.get(spec) ?? "") + text);
+      need.set(
+        spec,
+        (need.get(spec) ?? "") + text + (s.uppercase ? text.toLocaleUpperCase() : ""),
+      );
     }
   }
   return [...need];
 }
-export const fontsReady = (post: Post) =>
-  requiredFonts(post).every(([spec, text]) => document.fonts.check(spec, text));
+/** True when everything needed to draw is loaded: the fonts and the logo. */
+export const fontsReady = (post: Post, kit = defaultKit) =>
+  (!needsLogo(post) || logoReady(kit)) &&
+  requiredFonts(post, kit).every(([spec, text]) => document.fonts.check(spec, text));
 
 /** Resolves once every face is usable; rejects rather than draw a fallback. */
-export async function ensureFonts(post: Post) {
-  if (fontsReady(post)) return;
+export async function ensureFonts(post: Post, kit = defaultKit) {
+  if (fontsReady(post, kit)) return;
+  // A logo that cannot be read is left out; missing fonts are an error.
+  if (needsLogo(post)) await loadLogo(kit).catch(() => {});
   await Promise.all(
-    requiredFonts(post).map(([spec, text]) => document.fonts.load(spec, text)),
+    requiredFonts(post, kit).map(([spec, text]) => document.fonts.load(spec, text)),
   );
   await document.fonts.ready;
-  if (!fontsReady(post)) throw Error("A font could not be loaded.");
+  if (!fontsReady(post, { ...kit, logo: "" })) throw Error("A font could not be loaded.");
 }
 
 const installed = new Map<string, boolean>();
@@ -57,13 +65,12 @@ const inRange = (code: number, range: string) =>
     return code >= parseInt(from, 16) && code <= parseInt(to, 16);
   });
 /** Explains when the device, not the bundle, has to supply some glyphs. */
-export function fontNotice(post: Post): string {
+export function fontNotice(post: Post, kit: Kit): string {
   const missing = new Set<string>();
-  const used = sectionKeys.flatMap((key) => {
-    const text = post[key],
-      fonts = [post.styles[key].font];
+  const used = drawnText(post, kit).flatMap(({ key, text }) => {
+    const fonts = [post.styles[key].font];
     if (text.includes("*")) fonts.push(emphasisIn(post, key).font);
-    return text.trim() ? [...new Set(fonts)].map((font) => ({ font, text })) : [];
+    return [...new Set(fonts)].map((font) => ({ font, text }));
   });
   for (const { font, text } of used) {
     if (!bundledFonts.includes(font)) {

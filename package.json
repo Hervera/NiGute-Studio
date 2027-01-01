@@ -5,8 +5,10 @@
   "scripts": {
     "build": "tsc && node build.mjs",
     "dev": "node build.mjs --watch",
-    "test": "node test.mjs",
-    "test:browser": "node test-browser.mjs"
+    "test": "node test.mjs && node test-templates.mjs && node --test test-review.mjs test-signature.mjs",
+    "test:browser": "node test-browser.mjs && node test-templates-browser.mjs && node --test test-review-browser.mjs && node --test test-signature-browser.mjs",
+    "examples": "node examples.mjs",
+    "sheets": "node signature-sheets.mjs"
   },
   "dependencies": {
     "jszip": "3.10.1",
