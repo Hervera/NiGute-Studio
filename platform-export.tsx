@@ -96,7 +96,7 @@ export function PlatformExport({ post, kit, close }: { post: Post; kit: Kit; clo
           </label>
         ))}
         {sizing === "preset" && (
-          <small>X has no format of its own, so it keeps the current size. TikTok content is kept clear of the areas the app covers.</small>
+          <small>X has no format of its own, so it keeps the current size. TikTok and Stories are kept clear of the areas the app covers.</small>
         )}
       </fieldset>
       {!showsPlatform(post.signMode) && !post.decor.author && (

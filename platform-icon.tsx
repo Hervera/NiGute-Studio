@@ -1,15 +1,16 @@
-import { outlined, socials } from "./social.ts";
+import { isBrand, socials } from "./social.ts";
 import type { Handle } from "./social.ts";
 
 /** The same shapes the pictures use, for the editor's own controls. */
 export function PlatformIcon({ id }: { id: Handle }) {
+  const { path, box } = socials[id];
   return (
     <svg
-      className={outlined(id) ? "platform-icon outlined" : "platform-icon"}
-      viewBox="0 0 24 24"
+      className={isBrand(id) ? "platform-icon" : "platform-icon outlined"}
+      viewBox={`${box[0]} ${box[1]} ${box[2]} ${box[2]}`}
       aria-hidden="true"
     >
-      <path d={socials[id].path} />
+      <path d={path} />
     </svg>
   );
 }

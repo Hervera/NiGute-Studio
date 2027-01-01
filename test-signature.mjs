@@ -10,7 +10,7 @@ import { layoutPost } from "./layout.ts";
 import { hasWords } from "./measure.ts";
 import { rgb } from "./noise.ts";
 import { normalizePost } from "./normalize.ts";
-import { outputProblems, platformPost } from "./outputs.ts";
+import { cutOff, outputProblems, platformPost } from "./outputs.ts";
 import { platforms, safeMargins } from "./platforms.ts";
 import { designOf, initial, unitHeight, WIDTH } from "./post.ts";
 import { contrastNotice } from "./render.ts";
@@ -149,8 +149,12 @@ test("the NiGute icon is included, and can be replaced or removed for good", () 
   assert.equal(normalizeKit(null).logo, defaultKit.logo);
 });
 test("icons are the published artwork", () => {
-  for (const id of networks)
-    assert.equal(readFileSync(`icons/${id}.svg`, "utf8").match(/ d="([^"]+)"/)[1], socials[id].path, id);
+  for (const id of networks) {
+    const svg = readFileSync(`icons/${id}.svg`, "utf8"),
+      [x, y, size] = socials[id].box;
+    assert.equal(svg.match(/ d="([^"]+)"/)[1], socials[id].path, id);
+    assert.equal(svg.match(/viewBox="([^"]+)"/)[1], `${x} ${y} ${size} ${size}`, id);
+  }
 });
 test("icons line up with the capitals, also beside wrapped text", () => {
   const long = "@a.rather.long.username.that.cannot.fit.beside.an.icon.on.one.line.of.the.picture.at.all";
@@ -194,6 +198,26 @@ test("icon size, spacing, order and opacity are applied", () => {
     assert(Math.abs(s.x - row[0].x - i * (size + 30)) < 0.01);
   });
   assert(Math.abs(line.x - (row[2].x + size + 40)) < 0.01);
+});
+test("brand colours are the default, and a saved choice is kept", () => {
+  assert.equal(defaultIconStyle.ink, "brand");
+  assert.equal(initial.signMode, "username");
+  for (const old of [{}, { iconStyle: {} }, { iconStyle: { ink: "pink", size: 120 } }])
+    assert.equal(normalizePost(old).iconStyle.ink, "brand");
+  for (const ink of ["brand", "mono", "custom"])
+    assert.equal(normalizePost({ iconStyle: { ink, color: "#9B3643" } }).iconStyle.ink, ink);
+  for (const t of templates)
+    for (const signMode of ["icon-username", "icons-website"]) {
+      const p = post(t.id, { signMode }),
+        l = lay(p),
+        clearer = contrast(rgb("#000000"), rgb(p.background)) > contrast(rgb("#FFFFFF"), rgb(p.background)) ? "#000000" : "#FFFFFF";
+      for (const s of icons(l))
+        assert(s.color === clearer || (s.network === "linkedin" && s.color === "#0A66C2" && contrast(rgb(s.color), rgb(p.background)) >= 4.5), `${t.id} ${s.network} ${s.color}`);
+      // The text keeps the template's colour.
+      assert(handleLines(l).every((x) => x.color === undefined), t.id);
+      assert.equal(p.styles.handle.color, t.design.styles.handle.color);
+    }
+  assert.equal(iconInk(post("paper"), "website"), templateFor("paper").design.styles.handle.color);
 });
 test("icon colours: clear by default, and marks with colour rules keep to them", () => {
   for (const t of templates)
@@ -287,6 +311,77 @@ test("platform exports: dimensions and signatures", () => {
   assert.equal(size("x", "preset", custom), "custom 1200x630 false");
   assert.equal(size("linkedin", "preset", custom), "linkedin-portrait 1080x1350 false");
   assert.deepEqual(p, before);
+});
+test("platform exports: TikTok clears its safe areas wherever the post started", () => {
+  for (const t of templates) {
+    const places = [
+      { platform: "instagram-portrait", height: 1350, fitSafe: false },
+      { platform: "tiktok", height: 1920, fitSafe: false },
+      { platform: "tiktok", height: 1920, fitSafe: true },
+    ].map((start) => {
+      const p = post(t.id, { signMode: "icon-username", ...start }),
+        before = structuredClone(p),
+        made = platformPost(p, "tiktok", "preset"),
+        { signature: at } = lay(made);
+      assert.deepEqual([made.platform, made.width, made.height, made.fitSafe], ["tiktok", 1080, 1920, true]);
+      assert(at.y + at.height <= 1920 - 400, `${t.id} ${at.y}`);
+      // The same dimensions keep the choice made for the canvas.
+      assert.equal(platformPost(p, "tiktok", "same").fitSafe, p.fitSafe);
+      assert.deepEqual(p, before);
+      return at;
+    });
+    assert.deepEqual(places[1], places[0], t.id);
+    assert.deepEqual(places[2], places[0], t.id);
+  }
+  // X has no format, so the canvas and its choice stay.
+  const p = post("discovery", { platform: "tiktok", height: 1920, fitSafe: false });
+  assert.equal(platformPost(p, "x", "preset").fitSafe, false);
+  const story = platformPost({ ...p, platform: "instagram-story" }, "instagram", "preset");
+  assert.deepEqual([story.platform, story.height, story.fitSafe], ["instagram-story", 1920, true]);
+});
+test("signature icons and logos must be whole to be exported", async () => {
+  const tall = { ...defaultKit, logo: "data:image/png;base64,10x90" };
+  await loadLogo(tall);
+  // Only artwork is too large here: there is hardly any text.
+  const small = (patch, change = () => {}) => {
+    const p = post("discovery", {
+      platform: "custom", width: 1080, height: 400, smartFit: false,
+      title: "Hi", body: "", category: "", closing: "", ...patch,
+    });
+    p.decor.icon = "none";
+    p.styles.title = { ...p.styles.title, size: 24, before: 0, after: 0 };
+    change(p);
+    return p;
+  };
+  const big = (p) => (p.styles.handle.size = 150),
+    large = { ...defaultIconStyle, size: 225 };
+  const cases = [
+    ["icon", small({ signMode: "icon", iconStyle: large }, big), logoKit],
+    ["icon row", small({ signMode: "icons-website", iconStyle: large }, big), logoKit],
+    ["signature logo", small({ signMode: "logo" }, big), tall],
+    ["corner logo", small({ signMode: "none", padY: 350 }, (p) => (p.decor.logo = "right")), logoKit],
+  ];
+  for (const [name, p, kit] of cases) {
+    const l = lay(p, kit);
+    assert.equal(l.overflow, "canvas", name);
+    assert.match(cutOff(p, l), /would be cut off/, name);
+    assert(outputProblems(p, l, kit).some((x) => /cut off/.test(x)), name);
+  }
+  // The case from the review, where the headline is cut off as well.
+  const found = post("discovery", { platform: "custom", width: 1080, height: 400, smartFit: false, signMode: "icon", iconStyle: { ...defaultIconStyle, size: 250 } });
+  found.styles.handle.size = 150;
+  assert.equal(Math.round(icons(lay(found))[0].y), -63);
+  assert.notEqual(outputProblems(found, lay(found), logoKit).length, 0);
+  const [, p] = cases[0];
+  assert.equal(lay(p, logoKit).artworkCut, true);
+  assert.match(cutOff(p, lay(p, logoKit)), /signature icon or logo does not fit in 1080 × 400/);
+  // At a sensible size nothing is reported, and decoration may leave the picture.
+  for (const signMode of ["icon", "logo", "icons-website"]) assert.equal(cutOff(small({ signMode }), lay(small({ signMode }), logoKit)), "");
+  const quote = post("editorial", { platform: "custom", width: 1080, height: 400, smartFit: false, quote: "", title: "", body: "Hi", signMode: "none" });
+  assert(!lay(quote, logoKit).artworkCut);
+  // Text that is cut off is still what the message is about.
+  const long = post("paper", { body: "long text ".repeat(300), signMode: "logo" });
+  assert.equal(lay(long, logoKit).artworkCut, undefined);
 });
 test("platform exports: overflow and missing assets are reported", () => {
   const found = (patch, kit = defaultKit) => {

@@ -147,10 +147,11 @@ function IconSettings({ post, edit }: Pick<Props, "post" | "edit">) {
       )}
       <small>
         {style.ink === "custom"
-          ? "LinkedIn, TikTok and X do not allow other colours, so they stay black or white."
+          ? "LinkedIn, TikTok and X rule out other colours, so they stay black or white. Meta supplies Instagram's glyph only as a gradient or in black or white."
           : style.ink === "brand"
-            ? "An icon that would be lost on the background is shown in black or white."
-            : "LinkedIn, TikTok and X publish rules against tinting their logos. Original brand colours follows them."}
+            ? "LinkedIn is blue, and the others are black or white. An icon that would be lost on the background changes to black or white."
+            : "LinkedIn, TikTok and X publish rules against tinting their logos."}{" "}
+        Colour alone does not make a logo approved for use: TikTok asks for written permission first.
       </small>
       {(
         [

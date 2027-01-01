@@ -30,11 +30,13 @@ Under Content, Signature, choose whose account signs the post: Instagram, TikTok
 
 Show sets the style: username, website, logo or platform icon, the useful combinations of them, a row of social icons with the website, custom text, or nothing. The icon row can leave out platforms and change their order. A close-up under the controls is cut from the real preview.
 
-Icon settings hold colour, size, spacing, vertical alignment and opacity. Icons use the signature text colour by default. Their owners have rules: LinkedIn allows blue, black and white, X allows black and white, and TikTok asks for no recolouring. Original brand colours follows those rules and switches to black or white where a colour would be lost on the background. A custom colour applies to Instagram and the website globe; the others stay black or white.
+Icon settings hold colour, size, spacing, vertical alignment and opacity. Icons use their original brand colours by default: blue for LinkedIn and black or white for the others, switching to black or white where a colour would be lost on the background. The username keeps the template's colour. A colour chosen earlier is kept. A custom colour applies to Instagram and the website globe; the others stay black or white.
+
+The right colour does not by itself make a logo approved for use. TikTok asks for written permission before its logo is used, and the other owners have rules of their own: see icons/README.md.
 
 Set the saved accounts, your display name and your logo under Style, Brand and signatures. The addresses there are for reference and are never drawn. The NiGute icon is included as the logo; replace it with your own, or remove it, there. Content that would run into a logo in the corner starts below it.
 
-Platforms, in the header, exports one ZIP with a picture for each platform you tick (NiGute-instagram.png and so on), each with that platform's saved account. Keep the current dimensions, or give each platform its own: a format already made for the platform is kept, X uses the current size, and TikTok content is fitted to its safe areas. All pictures are checked first. Content that would be cut off, or a missing username, website or logo, stops the export and is listed. The draft and its undo history do not change.
+Platforms, in the header, exports one ZIP with a picture for each platform you tick (NiGute-instagram.png and so on), each with that platform's saved account. Keep the current dimensions, or give each platform its own: a format already made for the platform keeps its size, X uses the current size, and TikTok and Stories are always fitted to their safe areas. All pictures are checked first. Anything that would be cut off, or a missing username, website or logo, stops the export and is listed. The draft and its undo history do not change. A signature icon or logo that would be cut off stops every kind of export: PNG, batch and ZIP.
 
 ## Batch
 
@@ -77,4 +79,4 @@ fixtures/approved-paper.png is the approved Paper design. The browser test compa
 
 Merriweather Display is Merriweather with its optical size axis, which the browser sets from the font size. Do not fix that axis: text drawn at 88px uses 88, not the 144 maximum.
 
-Bundled fonts are in fonts/ under the SIL Open Font License 1.1; see fonts/licenses. The NiGute icon belongs to NiGute. The platform icons are from Simple Icons under CC0 1.0; see icons/. The logos remain trademarks of their owners.
+Bundled fonts are in fonts/ under the SIL Open Font License 1.1; see fonts/licenses. The NiGute icon belongs to NiGute. The platform logos are trademarks of their owners; icons/README.md lists their sources and rules.

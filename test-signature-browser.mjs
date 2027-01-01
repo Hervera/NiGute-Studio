@@ -183,7 +183,7 @@ test("signatures", { concurrency: engine === "firefox" ? 4 : true }, async (t) =
         assert.notEqual(await preview(page), last, label);
         last = await preview(page);
       }
-      await settings.getByLabel("Icon colour").selectOption("brand");
+      await settings.getByLabel("Icon colour").selectOption("mono");
       assert.notEqual(await preview(page), last);
       await same(page, await preview(page), await exported(page), "export");
       const saved = await draft(page);
@@ -273,6 +273,48 @@ test("signatures", { concurrency: engine === "firefox" ? 4 : true }, async (t) =
       await status(page, /Instagram: the content is too tall/);
       await status(page, /LinkedIn: the signature needs a logo/);
       assert.equal(files, 0);
+    }),
+    t.test("a clipped icon stops the PNG, the batch and the platform ZIP", async () => {
+      const page = await open();
+      const clipped = structuredClone(post("discovery", {
+        platform: "custom", width: 1080, height: 400, smartFit: false, signMode: "icon",
+        title: "Hi", body: "", category: "", closing: "",
+      }));
+      clipped.decor.icon = "none";
+      // Only the icon passes the edge; the small headline stays inside.
+      clipped.styles.title = { ...clipped.styles.title, size: 24, before: 0, after: 0 };
+      clipped.styles.handle.size = 150;
+      clipped.iconStyle = { ...clipped.iconStyle, size: 225 };
+      let files = 0;
+      page.on("download", () => files++);
+      await load(page, clipped);
+      assert.match(await page.textContent(".warning"), /signature icon or logo does not fit in 1080 × 400 px/);
+      assert(await page.locator("header button:has-text('Export PNG')").isDisabled());
+      await openPlatforms(page);
+      await exportZip(page);
+      await status(page, /Nothing was exported[^]*Instagram: a signature icon or logo does not fit[^]*X: a signature icon/);
+      await page.click("dialog[open] [aria-label=Close]");
+      await page.click("header button:has-text('Batch')");
+      await page.setInputFiles("dialog[open] input[type=file]", {
+        name: "posts.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify([{ title: "Hi" }])),
+      });
+      await status(page, /Post 1: a signature icon or logo does not fit.*Nothing was exported/);
+      assert.equal(files, 0);
+    }),
+    t.test("a TikTok canvas with safe fitting off exports like any other start", async () => {
+      const page = await open(),
+        made = [];
+      for (const start of [{}, { platform: "tiktok", height: 1920, fitSafe: false }]) {
+        await load(page, post("discovery", { signMode: "icon-username", ...start }));
+        const before = await draft(page);
+        await openPlatforms(page);
+        await page.click("text=Each platform's own dimensions");
+        const zip = await JSZip.loadAsync(await download(page, () => exportZip(page)));
+        made.push(asUrl(await zip.file("NiGute-tiktok.png").async("nodebuffer")));
+        await page.click("dialog[open] [aria-label=Close]");
+        assert.deepEqual(await draft(page), before);
+      }
+      await same(page, made[0], made[1], "both starts");
     }),
     t.test("batch: marks alone, null statistics and hidden labels", async () => {
       const page = await open(),

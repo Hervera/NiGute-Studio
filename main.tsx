@@ -26,6 +26,7 @@ import { ensureFonts, fontNotice, fontsReady } from "./fonts.ts";
 import { Gallery } from "./gallery.tsx";
 import { useHistory } from "./history.ts";
 import type { Layout } from "./layout.ts";
+import { cutOff as cutOffNotice } from "./outputs.ts";
 import { PlatformExport } from "./platform-export.tsx";
 import { PHONE_WIDTH, PlatformBar, SafeAreas } from "./platform-bar.tsx";
 import { safeProblem } from "./platforms.ts";
@@ -118,7 +119,9 @@ function App() {
   const cutOff = layout?.overflow === "canvas";
   const warning = !layout
     ? ""
-    : cutOff
+    : layout.artworkCut
+      ? "Something would be cut off: " + cutOffNotice(p, layout)
+      : cutOff
       ? `Content is too ${layout.sides.x ? "wide" : "tall"} for the canvas and would be cut off. Shorten the text, reduce sizes or ${layout.sides.x ? "increase horizontal padding" : "spacing"}` +
         (p.smartFit ? "." : ", or turn on Smart-fit.")
       : layout.overflow === "padding"
@@ -164,7 +167,11 @@ function App() {
         await ensureFonts(post, kit);
         const drawn = draw(el, post, kit);
         if (drawn.overflow === "canvas")
-          throw Error("Shorten post " + (i + 1));
+          throw Error(
+            drawn.artworkCut
+              ? `Post ${i + 1}: ${cutOffNotice(post, drawn)} Nothing was exported.`
+              : "Shorten post " + (i + 1),
+          );
         if (unused.length)
           notes.push(`Post ${i + 1}: this template does not show ${unused.join(", ")}.${captionHint(unused)}`);
         const faint = contrastNotice(post, drawn);

@@ -46,8 +46,10 @@ export type Layout = {
   /** Rendered text sizes after smart-fit. */
   sizes: Record<SectionKey, number>;
   fitted: boolean;
-  /** "padding" still exports; "canvas" means text would be cut off. */
+  /** "padding" still exports; "canvas" means something would be cut off. */
   overflow: "none" | "padding" | "canvas";
+  /** Set when only a signature icon or logo is cut off, and no text. */
+  artworkCut?: boolean;
   /** Which edges the overflow is at. */
   sides: { x: boolean; y: boolean };
 };
@@ -699,6 +701,14 @@ export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
       if (ink.left < -1 || ink.right > WIDTH + 1) clipped.x = true;
       if (ink.top < -1 || ink.bottom > H + 1) clipped.y = true;
     }
+    const textCut = clipped.x || clipped.y;
+    // Icons and logos have to be whole too. Decorative artwork may run off the edge.
+    for (const shape of shapes) {
+      if (shape.type !== "social" && shape.type !== "logo") continue;
+      const b = shapeBox(shape);
+      if (b.x < -0.5 || b.x + b.width > WIDTH + 0.5) clipped.x = true;
+      if (b.y < -0.5 || b.y + b.height > H + 0.5) clipped.y = true;
+    }
     const cut = clipped.x || clipped.y;
     const sizes = same(0);
     for (const key of sectionKeys)
@@ -712,6 +722,7 @@ export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
       sizes,
       fitted: lines.some((l) => scales[l.section] < 1),
       overflow: cut ? "canvas" : crowded.x || crowded.y ? "padding" : "none",
+      artworkCut: cut && !textCut ? true : undefined,
       sides: cut ? clipped : crowded,
     };
   }

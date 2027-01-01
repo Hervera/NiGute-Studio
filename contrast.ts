@@ -2,7 +2,7 @@ import type { Layout } from "./layout.ts";
 import { inkColors, recolor } from "./measure.ts";
 import { rgb } from "./noise.ts";
 import { emphasisIn } from "./post.ts";
-import { socials } from "./social.ts";
+import { isBrand, socials } from "./social.ts";
 import type { Handle } from "./social.ts";
 import type { Content, Post, SectionKey, SectionStyle } from "./post.ts";
 
@@ -38,9 +38,12 @@ const required = (s: Pick<SectionStyle, "size" | "weight">) =>
 
 /** WCAG asks for 3:1 for icons. */
 const ICON_RATIO = 3;
+/** A colour chosen for the user has to be clearer than that, as small text is. */
+const CLEAR_RATIO = 4.5;
 /**
- * The colour of a signature icon. Marks that may not be tinted keep to black or
- * white, and a brand colour lost in the background gives way to one of them.
+ * The colour of a signature icon. Brand colours are the owner's own if it stands
+ * out, else black or white, whichever is clearer. Marks that may not be tinted
+ * get black or white instead of a custom colour.
  */
 export function iconInk(post: Post, id: Handle): string {
   const { ink, color } = post.iconStyle,
@@ -48,9 +51,9 @@ export function iconInk(post: Post, id: Handle): string {
     text = post.styles.handle.color,
     back = rgb(post.background),
     ratio = (c: string) => contrast(rgb(c), back);
-  if (ink === "mono" || (ink === "brand" && !own)) return text;
+  if (ink === "mono" || !(isBrand(id) || ink === "custom")) return text;
   if (ink === "custom" && tint) return color || text;
-  if (ink === "brand" && ratio(own) >= ICON_RATIO) return own;
+  if (ink === "brand" && own && ratio(own) >= CLEAR_RATIO) return own;
   return ratio("#000000") >= ratio(LIGHT) ? "#000000" : LIGHT;
 }
 /** Whether any signature icon is too faint, counting its opacity. */
