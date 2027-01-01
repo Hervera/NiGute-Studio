@@ -3,12 +3,16 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "build": "tsc && node build.mjs",
-    "dev": "node build.mjs --watch",
-    "test": "node test.mjs && node test-templates.mjs && node --test test-review.mjs test-signature.mjs",
-    "test:browser": "node test-browser.mjs && node test-templates-browser.mjs && node --test test-review-browser.mjs && node --test test-signature-browser.mjs",
-    "examples": "node examples.mjs",
-    "sheets": "node signature-sheets.mjs"
+    "build": "tsc && vite build",
+    "dev": "vite",
+    "test": "node tests/test.mjs && node tests/test-templates.mjs && node --test tests/test-review.mjs tests/test-signature.mjs tests/test-data.mjs",
+    "test:browser": "node tests/test-browser.mjs && node tests/test-templates-browser.mjs && node --test tests/test-review-browser.mjs && node --test tests/test-signature-browser.mjs",
+    "examples": "node scripts/examples.mjs",
+    "sheets": "node scripts/signature-sheets.mjs",
+    "preview": "vite preview",
+    "build:offline": "tsc && node scripts/build-offline.mjs",
+    "test:web": "TARGET=preview npm run test:browser && TARGET=dev npm run test:browser",
+    "test:builds": "node --test tests/test-builds-browser.mjs"
   },
   "dependencies": {
     "jszip": "3.10.1",
@@ -19,9 +23,11 @@
   "devDependencies": {
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.4.0",
     "esbuild": "0.27.3",
     "playwright-core": "^1.66.1",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
   },
   "type": "module"
 }

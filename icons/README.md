@@ -27,6 +27,7 @@ Where the files come from:
 - linkedin.svg and x.svg: Simple Icons 13.21.0 and 16.42.0, under CC0 1.0 (LICENSE.md),
   which does not cover trademarks. LinkedIn's own download needs its agreement to be
   accepted, and X's toolkit could not be downloaded.
-- nigute.png: the NiGute icon, which belongs to NiGute. logo.ts holds the same picture.
+- nigute.png: the NiGute icon, which belongs to NiGute. src/model/logo.ts holds the same
+  picture.
 
-social.ts holds the same paths, so the app needs no extra files. A test compares them.
+src/model/social.ts holds the same paths, so the app needs no extra files. A test compares them.

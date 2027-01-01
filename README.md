@@ -1,8 +1,26 @@
 # NiGute Post Studio
 
-Open NiGute.html in a desktop browser. No installation or network required. The draft stays in local storage when supported. Eleven font families are bundled in the file; Georgia and the other device fonts depend on your computer.
+A studio for social media images that runs in your browser. Use it in either of two ways:
+
+- As a web application: `npm install`, then `npm run dev`. It opens at http://localhost:5173.
+- As one file: open NiGute.html in a desktop browser. No installation or network required.
+
+Both have the same features and export the same pictures. The draft stays in local storage when supported. Eleven font families are bundled in the file; Georgia and the other device fonts depend on your computer.
 
 Edit the first example or choose New. Select body text and choose Emphasis or Highlight. Select the same inner text again to remove formatting. Use *emphasis* and ==highlight== on individual lines without nesting. Restore example resets everything.
+
+## Moving your work to the web application
+
+A browser keeps data separately for each address, so work done in NiGute.html does not appear at http://localhost:5173 by itself. To move it:
+
+1. Open NiGute.html from the same place as always, in the same browser. Use the current version of the file: older ones have no Data button.
+2. Press Data, then Export Studio Data. This saves NiGute-studio-data-(date).json.
+3. Open the web application, press Data, then Import Studio Data, and choose that file.
+4. Compare what is in the file with what is there now, then press Replace my data.
+
+The file holds the draft, custom templates, favourites, brand settings, accounts, signature settings, safe-area sizes and logo. The whole file is checked before the summary appears. If any part is missing or not valid, nothing is imported and the message names it. Importing replaces everything and does not merge. Undo brings back only the draft, so export first if you want to keep the rest. The export itself changes nothing.
+
+The port is part of the address: localhost:5173, localhost:4173 (npm run preview) and a deployed site each keep their own data. The same file also works as a backup.
 
 ## Templates
 
@@ -48,34 +66,64 @@ The Style tab sets font, size, weight, colour, spacing and alignment separately 
 
 ## Development
 
-Use Node 24+ and npm install, then npm run build. Open NiGute.html. Run npm run dev to rebuild when files change and refresh the page manually. npm test checks the built script, mock canvas layouts and ZIP creation.
+Use Node 24 or newer.
 
-npm run test:browser drives the built file in an installed Google Chrome. npm run examples exports examples/ the same way, and npm run sheets draws the two signature sheets there. Build first. BROWSER=firefox or BROWSER=webkit runs the browser tests in Playwright's own builds of those (npx playwright-core install firefox webkit). On a Mac, WebKit ignores clicks while the display sleeps.
+| Command | What it does |
+|---|---|
+| `npm install` | Installs the dependencies |
+| `npm run dev` | Starts http://localhost:5173, opens the browser and applies changes as you save |
+| `npm run build` | Checks the types and writes the production application to dist/ |
+| `npm run preview` | Serves dist/ at http://localhost:4173 |
+| `npm run build:offline` | Checks the types and writes NiGute.html, with fonts, icons and logo inside |
+| `npm test` | Unit tests. They also read NiGute.html, so run build:offline first |
+| `npm run test:browser` | Browser tests of NiGute.html, with the network off |
+| `npm run test:web` | The same tests against dist/ and the development server |
+| `npm run test:builds` | Compares PNG exports of all three, and moves studio data between them |
+| `npm run examples`, `npm run sheets` | Draw examples/ and the signature sheets from NiGute.html |
 
-test-review.mjs and test-review-browser.mjs hold regressions found in review. test-signature.mjs and test-signature-browser.mjs cover signatures, platform exports and the second review.
+The development server listens on this computer only. To use another port, run `PORT=3000 npm run dev` or put `PORT=3000` in a file named .env.local. If the port is taken the server stops and says so, because another port would show an empty studio.
 
-To add a template, describe its fields and order as a kind in templates.ts, then its design and example in a designs file. Layout, drawing, the editor, batch and the gallery follow from that.
+NiGute.html is committed so that it can be used without installing anything. Run build:offline and commit the result whenever src/ or fonts/ changes. dist/ and node_modules/ are not in Git.
 
-- main.tsx, style-panel.tsx, controls.tsx, style.css: the React editor
-- content-panel.tsx, gallery.tsx, platform-bar.tsx: content fields, template gallery, formats and safe areas
-- post.ts: post model, the original designs, linked settings
-- templates.ts, design-kit.ts, designs-simple.ts, designs-rich.ts: template registry and the newer designs
-- normalize.ts: validation of stored posts, draft migration
-- content.ts: which text a post draws; batch.ts: batch entries
-- platforms.ts, kit.ts: formats and safe areas; signatures and logo
-- logo.ts: the NiGute icon
-- social.ts: accounts, icon artwork and its colour rules; signature-panel.tsx, platform-icon.tsx: their controls
-- outputs.ts, platform-export.tsx: one post for several platforms; files.ts: saving files
-- font-list.ts: the fonts, and the weights and styles each one really has
-- fonts.ts, measure.ts, layout.ts: font loading, text measurement, wrapping and smart-fit
-- texture.ts, highlight.ts, noise.ts: seeded paper and highlighter rendering
-- decor.ts: rules, hand-drawn marks, icons, logo
-- contrast.ts: legibility of highlighted and coloured words
-- render.ts: paints a post for the preview, PNG and batch
-- storage.ts, history.ts: local storage, undo and redo
-- build.mjs: bundles everything into one HTML file
+### Deploying later
 
-fixtures/approved-paper.png is the approved Paper design. The browser test compares the app with it pixel by pixel, which expects the same text rendering as Chrome on macOS.
+dist/ is a static site: any web server can serve its contents, at the root of an address such as studio.nigute.com or in a folder of one. It needs no settings for the address and makes no requests to other sites. Keep font-licences.txt with it, as the font licence requires.
+
+### Tests
+
+Browser tests drive an installed Google Chrome. BROWSER=firefox or BROWSER=webkit runs them in Playwright's own builds of those (npx playwright-core install firefox webkit). Build what you test first. On a Mac, WebKit ignores clicks while the display sleeps. All but test-browser.mjs turn off Chrome's GPU drawing, which can round a few pixels differently from one drawing to the next.
+
+In tests/, test-review.mjs and test-review-browser.mjs hold regressions found in review. test-signature.mjs and test-signature-browser.mjs cover signatures, platform exports and the second review. test-data.mjs and test-builds-browser.mjs cover studio data and the three builds.
+
+To add a template, describe its fields and order as a kind in src/model/templates.ts, then its design and example in a designs file. Layout, drawing, the editor, batch and the gallery follow from that.
+
+### Files
+
+- index.html, vite.config.js: the web application's page and its Vite settings
+- src/main.tsx, app.tsx, style.css: the entry point, the editor and its styles
+- src/components/: the parts of the editor
+  - content-panel.tsx, style-panel.tsx, signature-panel.tsx: the Content and Style tabs
+  - gallery.tsx, platform-bar.tsx: template gallery; formats and safe areas
+  - platform-export.tsx, data-panel.tsx: the Platforms and Data windows
+  - controls.tsx, platform-icon.tsx: shared controls
+- src/model/: what a post is, without drawing it
+  - post.ts, content.ts: post model, the original designs, linked settings; which text a post draws
+  - templates.ts, design-kit.ts, designs-simple.ts, designs-rich.ts: template registry and the newer designs
+  - normalize.ts: validation of stored posts, draft migration
+  - platforms.ts, kit.ts, logo.ts: formats and safe areas; signatures and brand settings; the NiGute icon
+  - social.ts: accounts, icon artwork and its colour rules
+  - batch.ts, outputs.ts: batch entries; one post for several platforms
+- src/canvas/: how a post is drawn
+  - render.ts: paints a post for the preview, PNG and batch
+  - layout.ts, measure.ts: wrapping, smart-fit and text measurement
+  - font-list.ts, fonts.ts: the fonts, and the weights and styles each one really has; loading them
+  - texture.ts, highlight.ts, noise.ts: seeded paper and highlighter rendering
+  - decor.ts, contrast.ts: rules, hand-drawn marks, icons and logo; legibility of coloured words
+- src/lib/: storage.ts, studio-data.ts, history.ts, files.ts: local storage, its export and import, undo and redo, saving files
+- scripts/: the offline build, the font notice and the example pictures
+- fonts/, icons/, examples/: bundled fonts, icon sources, pictures
+
+tests/fixtures/approved-paper.png is the approved Paper design. The browser test compares the app with it pixel by pixel, which expects the same text rendering as Chrome on macOS.
 
 Merriweather Display is Merriweather with its optical size axis, which the browser sets from the font size. Do not fix that axis: text drawn at 88px uses 88, not the 144 maximum.
 
