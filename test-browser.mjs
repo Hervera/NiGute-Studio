@@ -8,6 +8,7 @@ import {
   difference,
   download,
   draft,
+  engine,
   errors,
   group,
   info,
@@ -199,8 +200,10 @@ async function checkDuplicate() {
   const copy = await templates.inputValue();
   assert.match(copy, /^custom-/);
   await templates.selectOption("midnight");
+  await ready(page);
   assert.notEqual(await preview(page), edited);
   await templates.selectOption(copy);
+  await ready(page);
   assert.equal((await draft(page)).background, "#E0F0FF");
   assert.equal(await difference(page, edited, await preview(page)), 0);
   // The template it came from is unchanged.
@@ -268,6 +271,8 @@ async function checkOldDraft() {
 }
 /** The approved design, pixel for pixel. */
 async function checkApproved(page, shown) {
+  // Every engine smooths text differently; the image is from Chrome.
+  if (engine !== "chrome") return console.log(`Approved image not compared in ${engine}`);
   const approved = await readFile(new URL("fixtures/approved-paper.png", import.meta.url));
   assert.equal(await difference(page, shown, asUrl(approved)), 0, "differs from the approved image");
 }

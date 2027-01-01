@@ -1,10 +1,23 @@
 import { NumberField, Toggle } from "./controls.tsx";
 import { setZone } from "./kit.ts";
 import type { Kit } from "./kit.ts";
-import { customSize, platformOf, platforms, zoneBoxes, zoneSize, zonesOf } from "./platforms.ts";
+import {
+  customSize,
+  minSafe,
+  platformOf,
+  platforms,
+  safeProblem,
+  safeRoom,
+  zoneBoxes,
+  zoneLimit,
+  zoneSize,
+  zonesOf,
+} from "./platforms.ts";
 import type { PlatformId } from "./platforms.ts";
 import type { Post } from "./post.ts";
 
+/** How wide a post is shown on a typical phone, in its own pixels. */
+export const PHONE_WIDTH = 390;
 export function PlatformBar(props: {
   post: Post;
   edit: (patch: Partial<Post>, tag?: string) => void;
@@ -12,9 +25,12 @@ export function PlatformBar(props: {
   setKit: (kit: Kit) => void;
   guides: boolean;
   showGuides: (on: boolean) => void;
+  phone: boolean;
+  showPhone: (on: boolean) => void;
 }) {
-  const { post, edit, kit, setKit, guides, showGuides } = props,
-    zones = zonesOf(post.platform, kit.zones);
+  const { post, edit, kit, setKit, guides, showGuides, phone, showPhone } = props,
+    zones = zonesOf(post.platform, kit.zones),
+    room = safeRoom(post, kit.zones);
   return (
     <div className="platform">
       <select
@@ -44,6 +60,7 @@ export function PlatformBar(props: {
             onChange={(n) => edit({ [side]: Math.round(n) }, side)}
           />
         ))}
+      <Toggle label="Phone-size preview" value={phone} onChange={showPhone} />
       {zones.length > 0 && (
         <>
           <Toggle label="Show safe areas" value={guides} onChange={showGuides} />
@@ -59,13 +76,26 @@ export function PlatformBar(props: {
                 Approximate, because each app changes with the device. Never part of the
                 exported picture.
               </small>
+              {safeProblem(post, kit.zones) ? (
+                <p className="warning" role="alert">{safeProblem(post, kit.zones)}</p>
+              ) : (
+                <small>
+                  Space left for content: {Math.round(room.width)} × {Math.round(room.height)} px.
+                </small>
+              )}
               {zones.map((z) => (
                 <NumberField
                   key={z.id}
                   label={z.label}
                   unit="px"
                   value={z.size}
-                  range={zoneSize}
+                  // Saved sizes past the limit stay until they are reduced.
+                  range={[zoneSize[0], Math.max(z.size, zoneLimit(post, kit.zones, z.id))]}
+                  limitNote={(max) =>
+                    max < zoneSize[1]
+                      ? `${z.label} can be at most ${max} px here, or a post has less than ${minSafe.width} × ${minSafe.height} px left.`
+                      : `${z.label} can be at most ${max} px.`
+                  }
                   onChange={(size) => setKit(setZone(kit, post.platform, z.id, size))}
                 />
               ))}

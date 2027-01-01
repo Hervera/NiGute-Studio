@@ -1,13 +1,27 @@
 // Shared by the browser tests: the built NiGute.html in an installed Google
-// Chrome, offline.
+// Chrome, offline. BROWSER=firefox or webkit uses Playwright's own builds.
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import * as playwright from "playwright-core";
 
 const url = new URL("NiGute.html", import.meta.url).href;
-export const browser = await chromium.launch({ channel: "chrome" });
+export const engine = process.env.BROWSER || "chrome";
+const launch = () =>
+  engine === "chrome"
+    ? playwright.chromium.launch({ channel: "chrome" })
+    : playwright[engine].launch();
+const first = await launch(),
+  browsers = [first];
+export const browser = { close: () => Promise.all(browsers.map((b) => b.close())) };
+/** Firefox types only into its focused page, so there each page has its own. */
+async function place() {
+  if (engine !== "firefox") return first;
+  const own = await launch();
+  browsers.push(own);
+  return own;
+}
 export const errors = [];
 export async function open(storage = {}) {
-  const context = await browser.newContext({
+  const context = await (await place()).newContext({
     viewport: { width: 1440, height: 900 },
     offline: true,
   });

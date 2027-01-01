@@ -17,14 +17,16 @@ import {
   Redo2,
 } from "lucide-react";
 import JSZip from "jszip/dist/jszip.min.js";
-import { batchPost, batchSample } from "./batch.ts";
+import { batchPost, batchProblem, batchSample, batchUnused } from "./batch.ts";
 import { ContentPanel } from "./content-panel.tsx";
+import { correctInks } from "./contrast.ts";
 import { ensureFonts, fontNotice, fontsReady } from "./fonts.ts";
 import { Gallery } from "./gallery.tsx";
 import { useHistory } from "./history.ts";
 import type { Layout } from "./layout.ts";
-import { PlatformBar, SafeAreas } from "./platform-bar.tsx";
-import { initial, noContent } from "./post.ts";
+import { PHONE_WIDTH, PlatformBar, SafeAreas } from "./platform-bar.tsx";
+import { safeProblem } from "./platforms.ts";
+import { initial, noContent, WIDTH } from "./post.ts";
 import type { Post, SectionKey } from "./post.ts";
 import { contrastNotice, draw } from "./render.ts";
 import {
@@ -70,6 +72,7 @@ function App() {
     [kit, setKit] = useState(loadKit),
     [browsing, browse] = useState(false),
     [guides, showGuides] = useState(false),
+    [phone, showPhone] = useState(false),
     [style, tab] = useState(false),
     [status, msg] = useState(""),
     [saved, stored] = useState(false),
@@ -130,8 +133,16 @@ function App() {
       : layout.overflow === "padding"
         ? `Content runs into the ${layout.sides.y ? "vertical" : "horizontal"} padding.`
         : "";
+  const warnings = warning ? [warning] : [];
   const { schemes } = kindOf(p);
-  const contrastWarning = layout ? contrastNotice(p, layout) : "";
+  const contrastWarning = layout ? contrastNotice(p, layout) : "",
+    correction = layout ? correctInks(p, layout) : {},
+    safeWarning = p.fitSafe ? safeProblem(p, kit.zones) : "";
+  if (safeWarning) warnings.push(safeWarning + " Until then content is not fitted to them.");
+  if (contrastWarning) warnings.push(contrastWarning);
+  if (notice) warnings.push(notice);
+  // Text is measured in units of a picture 1080 wide, whatever its real size.
+  const smallest = Math.min(...(layout?.lines ?? []).map((l) => l.size)) * (PHONE_WIDTH / WIDTH);
   async function batch(file: File) {
     wait(true);
     msg("");
@@ -139,21 +150,47 @@ function App() {
       const items = JSON.parse(await file.text());
       if (!Array.isArray(items) || !items.length || items.length > 50)
         throw Error("Choose an array of 1–50 posts.");
+      if (safeWarning) throw Error(safeWarning);
+      // Everything is checked before anything is drawn, so a file is never half used.
+      const problems = items.flatMap((v, i) => {
+        const problem = batchProblem(p, v);
+        return problem ? [`Post ${i + 1}: ${problem}`] : [];
+      });
+      if (problems.length)
+        throw Error(
+          [
+            "Nothing was exported. Correct the file and try again.",
+            ...problems.slice(0, 6),
+            ...(problems.length > 6 ? [`And ${problems.length - 6} more.`] : []),
+          ].join("\n"),
+        );
       const zip = new JSZip(),
-        el = document.createElement("canvas");
+        el = document.createElement("canvas"),
+        notes: string[] = [];
       for (const [i, v] of items.entries()) {
-        const post = batchPost(p, v);
-        if (!post) throw Error("Check the text fields in post " + (i + 1));
+        const post = batchPost(p, v)!,
+          unused = batchUnused(p, v);
         await ensureFonts(post, kit);
-        if (draw(el, post, kit).overflow === "canvas")
+        const drawn = draw(el, post, kit);
+        if (drawn.overflow === "canvas")
           throw Error("Shorten post " + (i + 1));
+        if (unused.length)
+          notes.push(`Post ${i + 1}: this template does not show ${unused.join(", ")}.`);
+        const faint = contrastNotice(post, drawn);
+        if (faint) notes.push(`Post ${i + 1}: ${faint}`);
         zip.file(
           "NiGute-" + String(i + 1).padStart(2, "0") + ".png",
           await png(el),
         );
       }
       save(await zip.generateAsync({ type: "blob" }), "NiGute-posts.zip");
-      msg(items.length + " posts exported.");
+      msg(
+        [
+          items.length + " posts exported.",
+          ...notes.slice(0, 6),
+          ...(notes.length > 6 ? [`And ${notes.length - 6} more notes.`] : []),
+        ].join("\n"),
+      );
     } catch (e) {
       msg(e instanceof Error ? e.message : "Check your JSON file.");
     } finally {
@@ -278,10 +315,15 @@ function App() {
             }}
             guides={guides}
             showGuides={showGuides}
+            phone={phone}
+            showPhone={showPhone}
           />
           </section>
           <div className="stage">
-            <div className="frame" style={{ "--ratio": p.width / p.height } as CSSProperties}>
+            <div
+              className={phone ? "frame phone" : "frame"}
+              style={{ "--ratio": p.width / p.height, "--phone": PHONE_WIDTH + "px" } as CSSProperties}
+            >
               <canvas aria-label="Post preview" ref={cv} />
               {guides && <SafeAreas platform={p.platform} kit={kit} />}
             </div>
@@ -301,10 +343,20 @@ function App() {
                     : "")
                 : "Loading fonts…"}
             </small>
-            {(warning || contrastWarning || notice) && (
-              <p className="warning" role="alert">
-                {[warning, contrastWarning, notice].filter(Boolean).join(" ")}
-              </p>
+            {phone && layout && (
+              <small>
+                Phone preview, {PHONE_WIDTH} px wide
+                {Number.isFinite(smallest) && ` · smallest text ${Math.round(smallest)} px`}. The
+                export keeps its full size.
+              </small>
+            )}
+            {warnings.length > 0 && (
+              <div className="warning" role="alert">
+                {warnings.join(" ")}
+                {Object.keys(correction).length > 0 && (
+                  <button onClick={() => edit(correction)}>Use readable word colours</button>
+                )}
+              </div>
             )}
           </div>
           <footer>

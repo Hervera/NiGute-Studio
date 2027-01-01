@@ -37,11 +37,14 @@ export function NumberField(props: {
   range: readonly [number, number];
   step?: number;
   unit?: string;
+  /** Explains a typed value above the maximum, which is not applied. */
+  limitNote?: (max: number) => string;
   onChange: (value: number) => void;
 }) {
-  const { label, value, range, step = 1, unit, onChange } = props,
+  const { label, value, range, step = 1, unit, limitNote, onChange } = props,
     [min, max] = range;
-  const [text, setText] = useState(String(value));
+  const [text, setText] = useState(String(value)),
+    [note, setNote] = useState("");
   useEffect(() => {
     // Leave half-typed values such as "1." alone.
     setText((t) => (t !== "" && Number(t) === value ? t : String(value)));
@@ -60,6 +63,8 @@ export function NumberField(props: {
         onChange={(e) => {
           setText(e.target.value);
           const n = e.target.valueAsNumber;
+          // Stays after leaving the field, which goes back to an allowed value.
+          setNote((n > max && limitNote?.(max)) || "");
           if (n >= min && n <= max) onChange(n);
         }}
         onBlur={() => {
@@ -78,8 +83,12 @@ export function NumberField(props: {
         max={max}
         step={step}
         value={value}
-        onChange={(e) => onChange(+e.target.value)}
+        onChange={(e) => {
+          setNote("");
+          onChange(+e.target.value);
+        }}
       />
+      {note && <small role="alert">{note}</small>}
     </div>
   );
 }

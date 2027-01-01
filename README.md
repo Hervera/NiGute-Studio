@@ -16,17 +16,19 @@ Templates opens the gallery: search, filter, star, preview with the example or y
 - Editorial: magazine type for stories and quotations
 - Numbers: one to four statistics in four arrangements
 
-In the body and in the main field of the newer templates, [lime:words], [teal:words], [white:words] and [charcoal:words] colour a phrase and \_\_words\_\_ draws an underline by hand. The buttons above the field add both.
+In the body and in the main field of the newer templates, [lime:words], [teal:words], [white:words] and [charcoal:words] colour a phrase and \_\_words\_\_ draws an underline by hand. The buttons above the field add both. If a chosen word colour is hard to read, a note says so and offers Use readable word colours; nothing changes until you press it.
 
 ## Platforms and signatures
 
-Pick a platform above the preview; it is separate from the template. Stories and TikTok can show guides for the areas each app covers. The guides are adjustable approximations, sit above the preview and are never exported. Fit content within safe areas moves and fits the text to clear them.
+Pick a platform above the preview; it is separate from the template. Stories and TikTok can show guides for the areas each app covers. The guides are adjustable approximations, sit above the preview and are never exported. Fit content within safe areas moves and fits the text to clear them. A post keeps at least 360 × 480 px between the guides and the padding: a guide cannot be made larger than that allows, and impossible sizes saved earlier are reported and left out of the fit.
+
+Phone-size preview shows the post 390 px wide, as on a typical phone, with the size of its smallest text. It never changes the export.
 
 The signature follows the platform until you type your own. Set the saved ones, your display name and your logo under Style, Brand and signatures. No logo is included, so nothing is drawn in its place until you upload one.
 
 ## Batch
 
-Batch accepts 1–50 objects. The original templates need a body; the others need any text they show. Fields: title, intro, body, closing, handle, category, author, source, date, pageNumber, before, after, items (text, or {"text", "done"}) and statistics ({"prefix", "value", "suffix", "label", "detail"}). Fields you leave out stay empty. Download a sample for the current template inside Batch. All images use the current style and format.
+Batch accepts 1–50 objects. The original templates need a body; the others need any text they show. Fields: title, intro, body, closing, handle, category, author, source, date, pageNumber, before, after, items (text, or {"text", "done"}) and statistics ({"prefix", "value", "suffix", "label", "detail"}). Fields you leave out stay empty. A list holds up to 12 items; statistics are limited to what the chosen arrangement shows: 1 for one large number, 2 for before and after, 4 otherwise. The whole file is checked first. If anything is wrong, nothing is exported and the message names the post and the field. Fields the template does not show are listed after the export. Download a sample for the current template and arrangement inside Batch. All images use the current style and format.
 
 ## Style
 
@@ -36,7 +38,9 @@ The Style tab sets font, size, weight, colour, spacing and alignment separately 
 
 Use Node 24+ and npm install, then npm run build. Open NiGute.html. Run npm run dev to rebuild when files change and refresh the page manually. npm test checks the built script, mock canvas layouts and ZIP creation.
 
-npm run test:browser drives the built file in an installed Google Chrome. npm run examples exports examples/ the same way. Build first.
+npm run test:browser drives the built file in an installed Google Chrome. npm run examples exports examples/ the same way. Build first. BROWSER=firefox or BROWSER=webkit runs the browser tests in Playwright's own builds of those (npx playwright-core install firefox webkit). On a Mac, WebKit ignores clicks while the display sleeps.
+
+test-review.mjs and test-review-browser.mjs hold regressions found in review.
 
 To add a template, describe its fields and order as a kind in templates.ts, then its design and example in a designs file. Layout, drawing, the editor, batch and the gallery follow from that.
 
@@ -51,7 +55,7 @@ To add a template, describe its fields and order as a kind in templates.ts, then
 - fonts.ts, measure.ts, layout.ts: font loading, text measurement, wrapping and smart-fit
 - texture.ts, highlight.ts, noise.ts: seeded paper and highlighter rendering
 - decor.ts: rules, hand-drawn marks, icons, logo
-- contrast.ts: highlighted text legibility
+- contrast.ts: legibility of highlighted and coloured words
 - render.ts: paints a post for the preview, PNG and batch
 - storage.ts, history.ts: local storage, undo and redo
 - build.mjs: bundles everything into one HTML file

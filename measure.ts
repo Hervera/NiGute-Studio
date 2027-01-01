@@ -25,6 +25,10 @@ const inkNames = Object.keys(inkColors),
   UNDER = "\uE000",
   END = "\uE001",
   FIRST = 0xe002;
+const inkPairs = new RegExp(`\\[(${inkNames.join("|")}):([^\\[\\]]+)\\]`, "g");
+/** Swaps the colour of [colour:words]; an empty name leaves plain words. */
+export const recolor = (text: string, to: (name: string) => string) =>
+  text.replace(inkPairs, (_, name, words) => (to(name) ? `[${to(name)}:${words}]` : words));
 /**
  * Swaps complete [colour:words] and __underlined__ pairs for single marks, so
  * unfinished ones, blanks such as ____ and names like __init__ stay as typed.
@@ -32,7 +36,7 @@ const inkNames = Object.keys(inkColors),
 const markPairs = (line: string) =>
   line
     .replace(
-      new RegExp(`\\[(${inkNames.join("|")}):([^\\[\\]]+)\\]`, "g"),
+      inkPairs,
       (_, name, words) => String.fromCharCode(FIRST + inkNames.indexOf(name)) + words + END,
     )
     .replace(/(?<![_\w])__(?![_\s])([^_]*[^_\s])__(?![_\w])/g, `${UNDER}$1${UNDER}`);

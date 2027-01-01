@@ -1,24 +1,75 @@
+// Batch files: checked first, so nothing in them is dropped without a word.
+import { statRoom } from "./content.ts";
 import { normalizeItems, normalizeStats } from "./normalize.ts";
-import { noContent } from "./post.ts";
-import type { Post } from "./post.ts";
-import { hasContent, kindOf, templates } from "./templates.ts";
+import { MAX_ITEMS, MAX_STATS, noContent } from "./post.ts";
+import type { Post, StatLayout } from "./post.ts";
+import { hasContent, hiddenFields, kindOf, templates } from "./templates.ts";
 
 const textKeys = [
   "title", "intro", "body", "closing", "handle", "category", "author", "source",
   "date", "pageNumber", "before", "after",
 ] as const;
+const MAX_LENGTH = 6000;
+type Loose = Record<string, unknown>;
+const isObject = (v: unknown): v is Loose => !!v && typeof v === "object" && !Array.isArray(v);
+const extraKey = (v: Loose, known: readonly string[]) => Object.keys(v).find((k) => !known.includes(k));
 
-/** One post of a batch: the current style and format with new content. */
-export function batchPost(current: Post, entry: unknown): Post | null {
-  if (!entry || typeof entry !== "object" || JSON.stringify(entry).length > 6000)
-    return null;
-  const v = entry as Record<string, unknown>,
-    stats = v.statistics ?? v.stats;
-  if (textKeys.some((k) => k in v && typeof v[k] !== "string")) return null;
-  if ([v.items, stats].some((list) => list !== undefined && !Array.isArray(list)))
-    return null;
+function itemProblem(item: unknown): string {
+  if (typeof item === "string") return item.trim() ? "" : "is empty";
+  if (!isObject(item)) return 'must be text, or an object such as {"text": "Rest", "done": true}';
+  const extra = extraKey(item, ["text", "done"]);
+  if (extra !== undefined) return `has an unknown field "${extra}"`;
+  if (typeof item.text !== "string" || !item.text.trim()) return 'needs "text"';
+  return item.done === undefined || typeof item.done === "boolean" ? "" : 'needs "done" to be true or false';
+}
+const statKeys = ["prefix", "value", "suffix", "label", "detail"] as const;
+function statProblem(stat: unknown): string {
+  if (!isObject(stat)) return 'must be an object such as {"value": "35", "label": "Every week"}';
+  const extra = extraKey(stat, statKeys);
+  if (extra !== undefined) return `has an unknown field "${extra}"`;
+  const wrong = statKeys.find((k) => k in stat && !["string", "number"].includes(typeof stat[k]));
+  if (wrong) return `needs "${wrong}" to be text or a number`;
+  return statKeys.some((k) => String(stat[k] ?? "").trim()) ? "" : "is empty";
+}
+const roomNames: Record<StatLayout, string> = {
+  stack: "the stacked arrangement", columns: "the two-column arrangement",
+  single: "one large number", compare: "a before and after comparison",
+};
+/** What is wrong with one entry of a batch file, naming the field, or "". */
+export function batchProblem(current: Post, entry: unknown): string {
+  if (!isObject(entry)) return "must be an object with text fields.";
+  if (JSON.stringify(entry).length > MAX_LENGTH) return `is longer than ${MAX_LENGTH} characters.`;
+  const wrong = textKeys.find((k) => k in entry && typeof entry[k] !== "string");
+  if (wrong) return `${wrong} must be text.`;
+  if (entry.stats !== undefined && entry.statistics !== undefined)
+    return "statistics and stats are the same field. Use one of them.";
+  const statsName = entry.stats !== undefined ? "stats (statistics)" : "statistics",
+    { layout } = current.stats,
+    arranged = "statistics" in kindOf(current).fields,
+    lists = [
+      ["items", entry.items, MAX_ITEMS, "a list", itemProblem],
+      [
+        statsName,
+        entry.statistics ?? entry.stats,
+        arranged ? statRoom[layout] : MAX_STATS,
+        arranged ? roomNames[layout] : "a post",
+        statProblem,
+      ],
+    ] as const;
+  for (const [name, list, most, holder, check] of lists) {
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) return `${name} must be a list in square brackets.`;
+    if (list.length > most) return `${name} has ${list.length} entries, but ${holder} holds at most ${most}.`;
+    for (const [i, one] of list.entries()) {
+      const problem = check(one);
+      if (problem) return `${name}, number ${i + 1} ${problem}.`;
+    }
+  }
   // The original layouts have always needed a body.
-  if (current.kind === "classic" && !String(v.body ?? "").trim()) return null;
+  if (current.kind === "classic" && !String(entry.body ?? "").trim()) return "body is missing.";
+  return hasContent(build(current, entry)) ? "" : "has no text that this template shows.";
+}
+function build(current: Post, v: Loose): Post {
   const post: Post = {
     ...current,
     ...noContent,
@@ -28,18 +79,33 @@ export function batchPost(current: Post, entry: unknown): Post | null {
       textKeys.filter((k) => k in v).map((k) => [k, v[k]]),
     ),
     items: normalizeItems(v.items),
-    statistics: normalizeStats(stats),
+    statistics: normalizeStats(v.statistics ?? v.stats),
   };
   if ("handle" in v) post.autoHandle = false;
-  return hasContent(post) ? post : null;
+  return post;
 }
-/** A sample file that suits the current layout. */
+/** One post of a batch: the current style and format with new content. */
+export const batchPost = (current: Post, entry: unknown): Post | null =>
+  batchProblem(current, entry) ? null : build(current, entry as Loose);
+/** Fields of a sound entry that the current template does not draw. */
+export const batchUnused = (current: Post, entry: unknown): string[] => [
+  ...Object.keys(entry as Loose).filter(
+    (k) => ![...textKeys, "items", "statistics", "stats"].includes(k),
+  ),
+  ...hiddenFields(build(current, entry as Loose)),
+];
+/** A sample file that suits the current layout and arrangement. */
 export function batchSample(post: Post) {
   const { example } = templates.find((t) => t.design.kind === post.kind)!,
     fields = Object.keys(kindOf(post).fields) as (keyof typeof example)[];
-  const first = Object.fromEntries(
-    fields.map((k) => [k, example[k]]).filter(([, v]) => v.length),
-  );
+  const { layout } = post.stats,
+    first = Object.fromEntries(
+      fields
+        .map((k) => [k, k === "statistics" ? example[k].slice(0, statRoom[layout]) : example[k]] as const)
+        .filter(([, v]) => v.length),
+    );
+  if (post.kind === "numbers" && layout === "compare")
+    Object.assign(first, { before: post.before, after: post.after });
   return post.kind === "classic"
     ? [
         first,

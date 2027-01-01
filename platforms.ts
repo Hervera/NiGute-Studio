@@ -1,4 +1,7 @@
 // Output formats, and rough guides to where each app covers the picture.
+import { unitHeight, WIDTH } from "./post.ts";
+import type { Post } from "./post.ts";
+
 export type Handle = "instagram" | "tiktok" | "linkedin" | "website";
 export type PlatformId =
   | "instagram-portrait"
@@ -109,6 +112,53 @@ export function safeInsets(id: PlatformId, sizes: ZoneSizes): Insets {
   const insets = { top: 0, right: 0, bottom: 0 };
   for (const z of zonesOf(id, sizes)) insets[z.edge] += z.size;
   return insets;
+}
+/** Kept between a covered area and the text. */
+const SAFE_GAP = 24;
+/** The least room, in design units, that a post still reads well in. */
+export const minSafe = { width: 360, height: 480 };
+type Framed = Pick<Post, "platform" | "width" | "height" | "padX" | "padY">;
+function marginsIn(post: Framed, sizes: ZoneSizes): Insets {
+  const safe = safeInsets(post.platform, sizes),
+    clear = (inset: number, pad: number) =>
+      inset ? Math.max(pad, inset + SAFE_GAP) : pad;
+  return {
+    top: clear(safe.top, post.padY),
+    right: clear(safe.right, post.padX),
+    bottom: clear(safe.bottom, post.padY),
+  };
+}
+/** Space left for content between the safe areas and the padding. */
+export function safeRoom(post: Framed, sizes: ZoneSizes) {
+  const { top, right, bottom } = marginsIn(post, sizes);
+  return { width: WIDTH - post.padX - right, height: unitHeight(post) - top - bottom };
+}
+/** Why content cannot be fitted to these safe areas, or "". */
+export function safeProblem(post: Framed, sizes: ZoneSizes): string {
+  if (!platformOf(post.platform).zones.length) return "";
+  const room = safeRoom(post, sizes),
+    short = room.height < minSafe.height,
+    sides = [room.width < minSafe.width && "wide", short && "tall"].filter(Boolean);
+  return sides.length
+    ? `The safe areas and padding leave a space ${Math.max(0, Math.round(room.width))} × ${Math.max(0, Math.round(room.height))} px, which is not ${sides.join(" or ")} enough. Posts need ${minSafe.width} × ${minSafe.height} px. Reduce or reset the safe areas, or reduce the padding.`
+    : "";
+}
+/** Margins for the content. Impossible safe areas are left out and reported. */
+export const safeMargins = (post: Post, sizes: ZoneSizes): Insets =>
+  post.fitSafe && !safeProblem(post, sizes)
+    ? marginsIn(post, sizes)
+    : { top: post.padY, right: post.padX, bottom: post.padY };
+/** The largest size for a zone that leaves a post enough room. */
+export function zoneLimit(post: Framed, sizes: ZoneSizes, id: string): number {
+  const zone = zonesOf(post.platform, sizes).find((z) => z.id === id)!,
+    at = (size: number): ZoneSizes => ({
+      ...sizes,
+      [post.platform]: { ...sizes[post.platform], [id]: size },
+    }),
+    side = zone.edge === "right" ? "width" : "height";
+  // Measured with the zone at its largest, where no padding hides its size.
+  const spare = safeRoom(post, at(zoneSize[1]))[side] - minSafe[side];
+  return Math.floor(Math.min(zoneSize[1], Math.max(zoneSize[0], zoneSize[1] + spare)));
 }
 /** Zones as rectangles for the editor overlay. */
 export function zoneBoxes(id: PlatformId, sizes: ZoneSizes) {

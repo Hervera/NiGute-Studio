@@ -346,6 +346,14 @@ input[type="color"] {
   color: #6b4300;
   font-size: 13px;
 }
+.warning button {
+  display: block;
+  margin-top: 8px;
+  padding: 7px 12px;
+}
+[role="status"] {
+  white-space: pre-line;
+}
 /* The settings scroll on their own so the preview never leaves the screen. */
 @media (min-width: 741px) {
   aside {
@@ -441,6 +449,14 @@ input[type="color"] {
   width: auto;
   margin: 10px 0;
 }
+.platform .warning {
+  margin: 10px 0;
+}
+.number [role="alert"] {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+  color: #8a2c00;
+}
 .platform summary {
   cursor: pointer;
   font-size: 13px;
@@ -449,6 +465,7 @@ input[type="color"] {
 .guides {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
 }
 .guides span {
@@ -750,4 +767,14 @@ footer .all {
   .detail nav {
     margin-top: 0;
   }
+}
+/* A phone shows a post about 390 of its own pixels wide, and CSS pixels allow for
+   a screen being further from the eye than a phone. */
+.frame.phone {
+  width: min(100%, var(--phone));
+}
+.platform details > small {
+  display: block;
+  margin-bottom: 6px;
+  line-height: 1.5;
 }

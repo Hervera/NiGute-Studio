@@ -1,4 +1,4 @@
-import { headlineInk, inlineInk } from "./contrast.ts";
+import { headlineInk, inlineInk, weakInks } from "./contrast.ts";
 import { paintPage, paintShapes } from "./decor.ts";
 import { paintStroke } from "./highlight.ts";
 import { defaultKit, logoImage } from "./kit.ts";
@@ -38,20 +38,26 @@ function paintText(
     prefix += ch;
   }
 }
-/** Highlighted text that stays hard to read with the chosen colours. */
+/** Text that is hard to read with the chosen colours. */
 export function contrastNotice(post: Post, layout: Layout): string {
   const weak = layout.lines.some(({ section, parts }) =>
-    parts.some((part) =>
-      part.mark
-        ? !inlineInk(post, post.styles[section]).readable
-        : section === "title" &&
-          post.marker.on &&
-          !headlineInk(post, part.em).readable,
+      parts.some((part) =>
+        part.mark
+          ? !inlineInk(post, post.styles[section]).readable
+          : section === "title" &&
+            post.marker.on &&
+            !headlineInk(post, part.em).readable,
+      ),
     ),
-  );
-  return weak
-    ? "Highlighted text is hard to read. Change the text or highlight colour, or the highlight opacity."
-    : "";
+    names = [...new Set(weakInks(post, layout).map((w) => w.name))];
+  return [
+    weak &&
+      "Highlighted text is hard to read. Change the text or highlight colour, or the highlight opacity.",
+    names.length &&
+      `Words coloured ${names.join(" and ")} are hard to read on this background.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 /**
  * Paints a post. The preview, PNG export and batch all come through here, so

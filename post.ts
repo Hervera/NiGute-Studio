@@ -153,7 +153,7 @@ export type Template = { id: string; name: string; design: Design };
 
 export const WIDTH = 1080;
 /** Designs are 1080 units wide; other widths scale the whole picture. */
-export const unitHeight = (post: Post) =>
+export const unitHeight = (post: Pick<Post, "width" | "height">) =>
   post.width === WIDTH ? post.height : (post.height * WIDTH) / post.width;
 export const MAX_ITEMS = 12;
 export const MAX_STATS = 4;

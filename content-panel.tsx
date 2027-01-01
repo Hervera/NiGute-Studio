@@ -9,6 +9,7 @@ import {
   Underline,
   X,
 } from "lucide-react";
+import { statRoom } from "./content.ts";
 import { Toggle } from "./controls.tsx";
 import { signModes, usernameFor } from "./kit.ts";
 import type { Kit, SignMode } from "./kit.ts";
@@ -263,7 +264,7 @@ const statFields: [keyof Stat, string, string][] = [
 ];
 function Statistics({ post, edit, label }: { post: Post; edit: Patch; label: string }) {
   const { layout } = post.stats,
-    room = layout === "single" ? 1 : layout === "compare" ? 2 : MAX_STATS;
+    room = statRoom[layout];
   return (
     <fieldset>
       <legend>{label}</legend>

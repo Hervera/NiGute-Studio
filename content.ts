@@ -1,17 +1,16 @@
 // Which text a post draws in which style. Layout and font loading share it.
 import { signature, usernameFor } from "./kit.ts";
 import type { Kit } from "./kit.ts";
-import type { Post, SectionKey, SectionStyle, Stat } from "./post.ts";
+import type { Post, SectionKey, SectionStyle, Stat, StatLayout } from "./post.ts";
 import { kindOf } from "./templates.ts";
 
 export const valueOf = (s: Stat) => s.prefix + s.value + s.suffix;
-/** The statistics the chosen layout has room for. */
-export function shownStats(post: Post) {
-  const room = { stack: 4, columns: 4, single: 1, compare: 2 }[post.stats.layout];
-  return post.statistics
+/** How many statistics each arrangement shows. */
+export const statRoom: Record<StatLayout, number> = { stack: 4, columns: 4, single: 1, compare: 2 };
+export const shownStats = (post: Post) =>
+  post.statistics
     .filter((s) => (valueOf(s) + s.label + s.detail).trim())
-    .slice(0, room);
-}
+    .slice(0, statRoom[post.stats.layout]);
 export const shownItems = (post: Post) => post.items.filter((i) => i.text.trim());
 
 /** Captions above a comparison, set in a stronger form of the detail style. */

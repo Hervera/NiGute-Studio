@@ -4,7 +4,7 @@ import { fontSpec } from "./fonts.ts";
 import { defaultKit, logoImage, signature, usernameFor } from "./kit.ts";
 import { tokenize, verticalMetrics } from "./measure.ts";
 import type { Fragment, Measurer, Token } from "./measure.ts";
-import { safeInsets } from "./platforms.ts";
+import { safeMargins } from "./platforms.ts";
 import { emphasisIn, linkedKeys, sectionKeys, unitHeight, WIDTH } from "./post.ts";
 import type { Align, IconName, Post, SectionKey, SectionStyle } from "./post.ts";
 import { kindOf } from "./templates.ts";
@@ -49,7 +49,9 @@ type Scales = Record<SectionKey, number>;
 
 const MIN_WRAP_SCALE = 0.88;
 const MIN_BODY_SIZE = 26;
-const SAFE_GAP = 24;
+const MIN_NAME_SCALE = 0.75;
+/** Clear space between a signature and the page number beside it. */
+const FOOT_GAP = 32;
 const words = (line: Token[]) => line.filter((t) => !t.space).length;
 const widthOf = (line: Token[]) => line.reduce((w, t) => w + t.width, 0);
 const isOrphan = (lines: Token[][], maxWidth: number) =>
@@ -134,15 +136,9 @@ type Place = {
 
 export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
   const H = unitHeight(post),
-    safe = post.fitSafe
-      ? safeInsets(post.platform, kit.zones)
-      : { top: 0, right: 0, bottom: 0 },
-    clear = (inset: number, pad: number) =>
-      inset ? Math.max(pad, inset + SAFE_GAP) : pad,
-    padTop = clear(safe.top, post.padY),
-    padBottom = clear(safe.bottom, post.padY),
+    { top: padTop, right: padRight, bottom: padBottom } = safeMargins(post, kit.zones),
     left = post.padX,
-    maxWidth = WIDTH - left - clear(safe.right, post.padX);
+    maxWidth = WIDTH - left - padRight;
   const flow = kindOf(post).flow,
     sign = signature(post, kit),
     logo = logoImage(kit),
@@ -285,6 +281,8 @@ export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
           width: maxWidth - inset,
           align: "left",
         });
+        // Markup on its own draws no words, so it gets no mark either.
+        if (lines.length === from) return;
         const { baseline } = lines[from],
           mark = { x: left, color: post.list.color, seed: 60 + i };
         if (post.list.kind === "number")
@@ -388,26 +386,40 @@ export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
         });
       y += space(value.after);
     }
-    /** Logo beside one or two lines of text. */
-    function badge(rows: [SectionKey, string][], image: boolean, round: boolean, scale: number) {
+    /** Logo beside one or two texts. Draws nothing, and returns false, if all are empty. */
+    function badge(texts: [SectionKey, string][], image: boolean, round: boolean, scale: number) {
+      // Markup on its own, such as "*", has no words to draw either.
+      const rows = texts.filter(([key, value]) => rowsOf(key, value.trim(), sizeOf(key), maxWidth).length);
+      if (!rows.length && !image) return false;
       const size = sizeOf(rows[0]?.[0] ?? "handle"),
-        height = size * scale,
         // Inside a circle the logo is cropped to a square.
-        logoWidth = image ? height * (round ? 1 : logoRatio) : 0,
+        ratio = round ? 1 : logoRatio,
+        // A very wide logo leaves at least half the column to the text.
+        logoWidth = image ? Math.min(size * scale * ratio, rows.length ? maxWidth / 2 : maxWidth) : 0,
+        height = logoWidth / ratio,
         gap = image && rows.length ? size * 0.5 : 0,
+        room = Math.max(1, maxWidth - logoWidth - gap),
         align = post.styles[rows[0]?.[0] ?? "handle"].align;
-      const set = rows.map(([key, value]) => {
-        const size = sizeOf(key);
-        return {
-          key,
-          size,
-          row: rowsOf(key, value.trim(), size, Math.max(1, maxWidth - logoWidth - gap))[0],
-        };
+      const set = rows.flatMap(([key, value]) => {
+        let size = sizeOf(key),
+          lines = rowsOf(key, value.trim(), size, room);
+        // Smart-fit keeps a name whole if a little smaller is enough; else it wraps.
+        if (post.smartFit && lines.length > 1)
+          for (let n = 99; n >= MIN_NAME_SCALE * 100; n--) {
+            const smaller = px((size * n) / 100),
+              fitted = rowsOf(key, value.trim(), smaller, room);
+            if (fitted.length > 1) continue;
+            size = smaller;
+            lines = fitted;
+            break;
+          }
+        return lines.map((row) => ({ key, size, row }));
       });
       const textWidth = Math.max(0, ...set.map((s) => widthOf(s.row))),
         x = left + alignIn(align, maxWidth - logoWidth - gap - textWidth),
         textHeight = set.reduce((h, s) => h + s.size * 1.3, 0),
-        total = pitch ? Math.ceil(Math.max(image ? height : 0, textHeight) / pitch) * pitch : Math.max(image ? height : 0, textHeight);
+        tallest = Math.max(height, textHeight),
+        total = pitch ? Math.ceil(tallest / pitch) * pitch : tallest;
       if (image)
         shapes.push({ type: "logo", x, y: y + (total - height) / 2, width: logoWidth, height, round, color: "" });
       let at = y + (total - textHeight) / 2;
@@ -418,6 +430,7 @@ export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
         at += s.size * 1.3;
       }
       y += total;
+      return true;
     }
     function signed(before: boolean) {
       if (!sign.text.trim() && !(sign.logo && logo)) return;
@@ -451,16 +464,18 @@ export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
           return;
         case "byline":
           if (!decor.author) return;
-          badge(
-            [
-              ["author", kit.name || " "],
-              ["handle", usernameFor(post, kit) || " "],
-            ],
-            !!logo,
-            true,
-            2.5,
-          );
-          y += space(64);
+          if (
+            badge(
+              [
+                ["author", kit.name],
+                ["handle", usernameFor(post, kit)],
+              ],
+              !!logo,
+              true,
+              2.5,
+            )
+          )
+            y += space(64);
           return;
         case "icon": {
           if (decor.icon === "none") return;
@@ -517,8 +532,18 @@ export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
       foot = y;
     }
     if (flow.includes("date") && post.pageNumber.trim()) {
+      const signature = [...lines, ...shapes.map((s) => ({ x: s.x, width: "width" in s ? s.width : 0 }))],
+        from = { line: lines.length, shape: shapes.length };
       y = 0;
       text("note", post.pageNumber, { align: "right" });
+      const start = Math.min(...lines.slice(from.line).map((l) => l.x));
+      // Beside the signature if there is room for both, else on a row below it.
+      if (signature.some((s) => s.x + s.width + FOOT_GAP > start)) {
+        lines.length = from.line;
+        shapes.length = from.shape;
+        y = foot;
+        text("note", post.pageNumber, { align: "right" });
+      }
       foot = Math.max(foot, y);
     }
     lines = [];
@@ -544,8 +569,8 @@ export function layoutPost(c: Measurer, post: Post, kit = defaultKit): Layout {
     lines = [...lines, ...footed.lines];
     shapes = [...shapes, ...footed.shapes];
     if (post.decor.logo !== "none" && logo) {
-      const height = 96,
-        width = height * logoRatio;
+      const width = Math.min(96 * logoRatio, maxWidth),
+        height = width / logoRatio;
       shapes.push({
         type: "logo",
         x: post.decor.logo === "left" ? left : left + maxWidth - width,
