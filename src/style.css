@@ -25,20 +25,8 @@ header {
   padding: 15px 3%;
   border-bottom: 1px solid #dde6e2;
 }
-strong {
-  font-size: 21px;
-  letter-spacing: -0.8px;
-}
 .brand {
-  background: #007774;
-  font: bold 30px Georgia;
-  letter-spacing: -2px;
-  padding: 1px 6px 3px;
-  color: white;
-  border-radius: 9px;
-}
-.brand span {
-  color: #dafa26;
+  height: 40px;
 }
 .sub {
   color: #647571;
@@ -397,8 +385,8 @@ input[type="color"] {
     padding: 10px;
     font-size: 12px;
   }
-  strong {
-    font-size: 17px;
+  .brand {
+    height: 34px;
   }
   aside {
     padding: 20px;

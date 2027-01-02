@@ -29,6 +29,7 @@ import type { Layout } from "./canvas/layout.ts";
 import { cutOff as cutOffNotice } from "./model/outputs.ts";
 import { PlatformExport } from "./components/platform-export.tsx";
 import { PlatformBar, SafeAreas } from "./components/platform-bar.tsx";
+import { NIGUTE_WORDMARK } from "./model/logo.ts";
 import { PHONE_WIDTH, safeProblem } from "./model/platforms.ts";
 import { initial, noContent, WIDTH } from "./model/post.ts";
 import type { Post, SectionKey } from "./model/post.ts";
@@ -202,10 +203,7 @@ export function App() {
   return (
     <>
       <header>
-        <b className="brand">
-          N<span>i</span>
-        </b>
-        <strong>NiGute</strong>
+        <img className="brand" src={NIGUTE_WORDMARK} alt="NiGute" />
         <span className="sub">Post Studio</span>
         <div className="space" />
         <small>{saved ? "Saved locally" : "Session only"}</small>
