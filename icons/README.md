@@ -29,5 +29,7 @@ Where the files come from:
   accepted, and X's toolkit could not be downloaded.
 - nigute.png: the NiGute icon, which belongs to NiGute. src/model/logo.ts holds the same
   picture.
+- nigute-wordmark.png: the NiGute wordmark shown in the header, trimmed and scaled down
+  from NiGute's own file. Also in src/model/logo.ts.
 
 src/model/social.ts holds the same paths, so the app needs no extra files. A test compares them.

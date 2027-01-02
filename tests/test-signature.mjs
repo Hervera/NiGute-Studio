@@ -7,6 +7,7 @@ import { batchPost, batchProblem, batchUnused, captionHint } from "../src/model/
 import { contrast, iconInk } from "../src/canvas/contrast.ts";
 import { defaultKit, loadLogo, normalizeKit, ownUsername, signature, signModes } from "../src/model/kit.ts";
 import { layoutPost } from "../src/canvas/layout.ts";
+import { NIGUTE_WORDMARK } from "../src/model/logo.ts";
 import { hasWords } from "../src/canvas/measure.ts";
 import { rgb } from "../src/canvas/noise.ts";
 import { normalizePost } from "../src/model/normalize.ts";
@@ -142,6 +143,7 @@ test("signature settings belong to the post, never to a template", () => {
 
 test("the NiGute icon is included, and can be replaced or removed for good", () => {
   assert.equal(defaultKit.logo, "data:image/png;base64," + readFileSync("icons/nigute.png").toString("base64"));
+  assert.equal(NIGUTE_WORDMARK, "data:image/png;base64," + readFileSync("icons/nigute-wordmark.png").toString("base64"));
   const { links, ...older } = defaultKit;
   assert.equal(normalizeKit({ ...older, logo: "" }).logo, defaultKit.logo);
   assert.equal(normalizeKit({ ...defaultKit, logo: "" }).logo, "");
